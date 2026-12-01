@@ -1,0 +1,413 @@
+/* Snow Day — the seven head-to-head games.
+   Each game: init(m) · act(m,name,type,value) · tv(m) → html · pub(m,viewer) → phone state · phone(gs,ctx) → html
+   Optional: tick(m) every second · podExtra(m,name) · after(m) / phoneAfter(st) for canvases · onDraw · phoneAct */
+'use strict';
+function fmt(n) { return Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 }); }
+function both(m, fn) { fn(m.a); fn(m.b); }
+function scores(m) { var s = {}; s[m.a] = 0; s[m.b] = 0; return s; }
+function L4(j) { return 'ABCD'[j]; }
+
+/* ---------------- Trivia (general + holiday movies) ---------------- */
+function mkQ(r) { var o = shuffle(r.slice(1)); return { q: r[0], o: o, c: o.indexOf(r[1]) }; }
+function triviaGame(o) {
+  function ask(m) { var g = m.g; g.ph = 'ask'; g.ans = {}; g.t0 = Date.now(); setTimer(20, function () { reveal(m); }); }
+  function reveal(m) {
+    var g = m.g; if (g.ph !== 'ask') return; clearTimer();
+    var q = g.qs[g.i]; g.ph = 'reveal';
+    if (!g.tb) both(m, function (n) { if (g.ans[n] && g.ans[n].v === q.c) g.sc[n]++; });
+    setTimer(5, function () { next(m); });
+  }
+  function next(m) {
+    var g = m.g;
+    if (g.tb) { if (g.tbWin) { finish(g.tbWin); return; } }
+    else if (g.i === 4) {
+      if (g.sc[m.a] !== g.sc[m.b]) { finish(g.sc[m.a] > g.sc[m.b] ? m.a : m.b); return; }
+      g.tb = true;
+    }
+    g.i++;
+    if (g.i >= g.qs.length) g.qs = g.qs.concat(pick(o.key, o.bank, 5).map(mkQ));
+    ask(m);
+  }
+  return {
+    key: o.key, name: o.name, short: o.short, icon: o.icon, color: o.color,
+    how: ['Five questions. You both answer on your phones.', 'You get 20 seconds per question.', 'Tied after five? Question 6 is a speed round: first right answer wins, and a wrong answer locks you out.'],
+    win: 'Most correct answers out of 5 wins. A tie goes to the speed question.',
+    init: function (m) { m.g = { qs: pick(o.key, o.bank, 10).map(mkQ), i: 0, sc: scores(m), ans: {}, tb: false, tbWin: null }; ask(m); },
+    act: function (m, n, t, v) {
+      var g = m.g; v = +v;
+      if (t !== 'ans' || g.ph !== 'ask' || !side(m, n) || g.ans[n] || !(v >= 0 && v < 4)) return;
+      var q = g.qs[g.i]; g.ans[n] = { v: v, t: Date.now() - g.t0 };
+      if (g.tb && v === q.c) { g.tbWin = n; reveal(m); return; }
+      if (g.ans[m.a] && g.ans[m.b]) reveal(m);
+    },
+    podExtra: function (m, n) {
+      var g = m.g; if (!g) return '';
+      if (g.ph === 'ask') return g.ans[n] ? '<span class="chk">' + (g.tb ? '✖ locked out' : '✔ locked in') + '</span>' : '<span class="chk dim">thinking…</span>';
+      var a = g.ans[n], q = g.qs[g.i]; return '<span class="chk">' + (a && a.v === q.c ? '✔ correct' : '✖') + '</span>';
+    },
+    tv: function (m) {
+      var g = m.g, q = g.qs[g.i], rev = g.ph === 'reveal';
+      var opts = q.o.map(function (t, j) {
+        var cl = 'opt' + (rev ? (j === q.c ? ' ok' : ' no') : '');
+        var who = rev ? [m.a, m.b].filter(function (n) { return g.ans[n] && g.ans[n].v === j; }).map(function (n) { return '<em class="' + side(m, n) + '">' + esc(n) + '</em>'; }).join('') : '';
+        return '<div class="' + cl + '" data-k="o' + g.i + j + '" style="--i:' + j + '"><b>' + L4(j) + '</b><span>' + esc(t) + '</span>' + who + '</div>';
+      }).join('');
+      var msg = !rev ? 'Answer on your phones!' : g.tb ? (g.tbWin ? '⚡ ' + esc(g.tbWin) + ' got it first!' : 'Nobody got it — another speed question!') : '';
+      return '<p class="qlbl' + (g.tb ? ' tb' : '') + '" data-k="ql' + g.i + '">' + (g.tb ? '⚡ Tiebreaker — SPEED ROUND! First right answer wins' : 'Question ' + (g.i + 1) + ' of 5') + '</p>' +
+        '<h2 class="q" data-k="q' + g.i + '">' + esc(q.q) + '</h2><div class="opts">' + opts + '</div><p class="gmsg">' + msg + '</p>';
+    },
+    pub: function (m, n) {
+      var g = m.g, q = g.qs[g.i], rev = g.ph === 'reveal';
+      return { ph: g.ph, i: g.i, tb: g.tb, q: q.q, o: q.o, c: rev ? q.c : -1, mine: g.ans[n] ? g.ans[n].v : null, sc: g.sc, tbWin: g.tbWin };
+    },
+    phone: function (gs, ctx) {
+      var rev = gs.ph === 'reveal';
+      var h = '<p class="qlbl' + (gs.tb ? ' tb' : '') + '">' + (gs.tb ? '⚡ Speed round!' : 'Question ' + (gs.i + 1) + ' of 5') + ' <span class="timer" data-timer></span></p><p class="pq">' + esc(gs.q) + '</p>';
+      if (!ctx.role) return h + (rev ? '<p>Answer: <b>' + esc(gs.o[gs.c]) + '</b></p>' : '<p class="dim">' + esc(ctx.a) + ' and ' + esc(ctx.b) + ' are answering…</p>');
+      if (!rev && gs.mine == null) return h + '<div class="pbtns">' + gs.o.map(function (t, j) { return '<button class="opt" data-a="ga" data-v="ans:' + j + '"><b>' + L4(j) + '</b><span>' + esc(t) + '</span></button>'; }).join('') + '</div>';
+      if (!rev) return h + '<div class="big-msg' + (gs.tb ? ' bad' : '') + '">' + (gs.tb ? '✖ Wrong — locked out' : 'Locked in: ' + L4(gs.mine)) + '</div><p class="dim">Waiting…</p>';
+      var right = gs.mine === gs.c;
+      return h + '<div class="big-msg ' + (right ? 'ok' : 'bad') + '" data-k="rv' + gs.i + '">' + (right ? 'Correct!' : gs.mine == null ? 'No answer' : 'Not quite') + '</div><p>Answer: <b>' + esc(gs.o[gs.c]) + '</b></p>' +
+        (gs.tb ? '' : '<p class="dim">Score: ' + esc(ctx.a) + ' ' + gs.sc[ctx.a] + ' · ' + esc(ctx.b) + ' ' + gs.sc[ctx.b] + '</p>');
+    }
+  };
+}
+
+/* ---------------- Sketch Off (drawing) ---------------- */
+var tvDrawQ = false;
+function drawStrokes(cv, strokes) {
+  if (!cv) return; var r = cv.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+  if (!r.width) return;
+  if (cv.width !== Math.round(r.width * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  var x = cv.getContext('2d'); x.setTransform(d, 0, 0, d, 0, 0); x.clearRect(0, 0, r.width, r.height);
+  x.lineCap = x.lineJoin = 'round'; x.lineWidth = Math.max(2, r.width / 100); x.strokeStyle = '#13203a';
+  Object.keys(strokes || {}).forEach(function (id) {
+    var s = strokes[id], pen = false; x.beginPath();
+    for (var k = 0; k + 1 < s.length; k += 2) {
+      if (s[k] == null || s[k + 1] == null) { pen = false; continue; }
+      var px = s[k] / 1000 * r.width, py = s[k + 1] / 1000 * r.height;
+      if (!pen) { x.moveTo(px, py); x.lineTo(px + .1, py); pen = true; } else x.lineTo(px, py);
+    }
+    x.stroke();
+  });
+}
+function drawTV(m) { both(m, function (n) { drawStrokes(document.querySelector('canvas[data-cv="' + side(m, n) + '"]'), m.g.st[n]); }); }
+function skVote(m) {
+  var g = m.g; if (g.ph !== 'draw') return; clearTimer();
+  g.voters = spectators(m);
+  if (!g.voters.length) { g.ph = 'pick'; return; }
+  g.ph = 'vote'; setTimer(30, function () { skTally(m); });
+}
+function skTally(m) {
+  var g = m.g; if (g.ph !== 'vote') return; clearTimer();
+  var c = scores(m); Object.keys(g.votes).forEach(function (k) { c[g.votes[k]]++; }); g.count = c;
+  if (c[m.a] === c[m.b]) { g.ph = 'pick'; g.tie = true; return; }
+  g.win = c[m.a] > c[m.b] ? m.a : m.b; g.ph = 'won';
+  setTimer(5, function () { finish(g.win); });
+}
+var pad = null, padQ = false;
+var SKETCH = {
+  key: 'draw', name: 'Sketch Off', short: 'Sketch', icon: '✏️', color: '#ffb547',
+  how: ['You both get the same holiday prompt.', 'Draw it on your phone. You have 75 seconds. Tap “I’m done” if you finish early.', 'Everyone watching votes for the better drawing on their phones.'],
+  win: 'Most votes wins. If nobody else is here to vote, or the vote ties, the host picks the winner.',
+  init: function (m) { m.g = { prompt: pick('draw', DRAW, 1)[0], ph: 'draw', st: {}, clr: {}, done: {}, votes: {} }; both(m, function (n) { m.g.st[n] = {}; m.g.clr[n] = 0; }); setTimer(75, function () { skVote(m); }); },
+  onDraw: function (m, n, d) {
+    var g = m.g; if (g.ph !== 'draw' || !side(m, n)) return;
+    if (d.c !== g.clr[n]) { g.clr[n] = d.c; g.st[n] = {}; }
+    if (!Array.isArray(d.p) || d.p.length > 400 || typeof d.s !== 'number' || d.s < 0 || d.s > 8000 || typeof d.id !== 'number') { schedule(); return; }
+    var s = g.st[n][d.id] || (g.st[n][d.id] = []);
+    d.p.forEach(function (v, j) { if (typeof v === 'number' && v >= 0 && v <= 1000) s[d.s + j] = v; });
+    schedule();
+    function schedule() { if (!tvDrawQ) { tvDrawQ = true; requestAnimationFrame(function () { tvDrawQ = false; if (S.m === m && S.view === 'game') drawTV(m); }); } }
+  },
+  act: function (m, n, t, v) {
+    var g = m.g;
+    if (t === 'done' && g.ph === 'draw' && side(m, n)) { g.done[n] = 1; if (g.done[m.a] && g.done[m.b]) skVote(m); }
+    if (t === 'vote' && g.ph === 'vote' && g.voters.indexOf(n) >= 0 && (v === m.a || v === m.b)) {
+      g.votes[n] = v; if (Object.keys(g.votes).length >= g.voters.length) skTally(m);
+    }
+  },
+  hostAct: function (m, a) { if (a === 'skend') skVote(m); if (a === 'sktally') skTally(m); },
+  after: function (m) { drawTV(m); },
+  podExtra: function (m, n) { var g = m.g; return g && g.ph === 'draw' && g.done[n] ? '<span class="chk">✔ done</span>' : g && g.count ? '<span class="chk">' + g.count[n] + (g.count[n] === 1 ? ' vote' : ' votes') + '</span>' : ''; },
+  tv: function (m) {
+    var g = m.g, msg = '';
+    if (g.ph === 'draw') msg = '<div class="row c"><button class="btn alt sm" data-a="skend">Stop drawing now</button></div>';
+    if (g.ph === 'vote') msg = '<p class="gmsg">Everyone else: vote on your phones! (' + Object.keys(g.votes).length + ' of ' + g.voters.length + ' voted)</p><div class="row c"><button class="btn alt sm" data-a="sktally">Close voting</button></div>';
+    if (g.ph === 'pick') msg = '<p class="gmsg">' + (g.tie ? 'It’s a tie! ' : '') + 'Host: pick the better drawing with the buttons below.</p>';
+    if (g.ph === 'won') msg = '<p class="gmsg big" data-k="skw">' + esc(g.win) + '’s drawing wins, ' + g.count[g.win] + ' to ' + g.count[other(m, g.win)] + '!</p>';
+    function col(n) { var sd = side(m, n); return '<div class="dcol ' + sd + (g.win === n ? ' won' : '') + '"><h3>' + esc(n) + '</h3><div class="cvbox"><canvas data-cv="' + sd + '"></canvas></div></div>'; }
+    return '<p class="prompt" data-k="pr">Draw: <b>' + esc(g.prompt) + '</b></p><div class="dduo">' + col(m.a) + col(m.b) + '</div>' + msg;
+  },
+  pub: function (m, n) { var g = m.g; return { ph: g.ph, prompt: g.prompt, done: !!g.done[n], voter: !!(g.voters && g.voters.indexOf(n) >= 0), voted: g.votes[n] || '', win: g.win || '' }; },
+  phone: function (gs, ctx) {
+    if (ctx.role) {
+      if (gs.ph === 'draw' && !gs.done) return '<p>Draw: <b class="peek">' + esc(gs.prompt) + '</b> <span class="timer" data-timer></span></p><div class="cvbox pad"><canvas id="pad"></canvas></div><div class="row"><button class="btn alt" data-a="pclr">Clear</button><button class="btn" data-a="ga" data-v="done:1">I’m done</button></div>';
+      if (gs.ph === 'draw') return '<div class="big-msg">✔ Done!</div><p class="dim">Waiting for the other artist…</p>';
+      if (gs.ph === 'won') return '<div class="big-msg ' + (gs.win === ctx.me ? 'ok' : 'bad') + '">' + (gs.win === ctx.me ? 'Your drawing won!' : 'They liked the other one') + '</div>';
+      return '<div class="big-msg">Pencils down!</div><p>' + (gs.ph === 'vote' ? 'The votes are coming in…' : 'The host is picking the winner.') + '</p>';
+    }
+    if (gs.ph === 'draw') return '<div class="big-msg">They’re drawing:</div><p class="peek">' + esc(gs.prompt) + '</p><p class="dim">Get ready to vote!</p>';
+    if (gs.ph === 'vote' && gs.voter) return '<div class="big-msg">Which drawing is better?</div><p class="dim">Look at the TV, then vote.</p><div class="pbtns">' +
+      [ctx.a, ctx.b].map(function (n) { return '<button class="btn ' + (gs.voted === n ? '' : 'alt') + ' big" data-a="ga" data-v="vote:' + esc(n) + '">' + (gs.voted === n ? '✔ ' : '') + esc(n) + '</button>'; }).join('') + '</div>';
+    return '<div class="big-msg">' + (gs.win ? esc(gs.win) + ' wins the vote!' : 'Watch the TV') + '</div>';
+  },
+  phoneAct: function (a) { if (a === 'pclr' && pad) { pad.clr++; pad.local = []; pad.pts = null; padRedraw(); padFlush(); } },
+  phoneAfter: function (st) {
+    var cv = document.getElementById('pad'); if (!cv) return;
+    if (!pad || pad.key !== st.m.key) pad = { key: st.m.key, id: 0, clr: 0, local: [], pts: null };
+    var r = cv.getBoundingClientRect(), d = window.devicePixelRatio || 1; cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d);
+    pad.cv = cv; padRedraw();
+    cv.onpointerdown = function (e) { e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (x) {} pad.id++; pad.pts = []; pad.local.push(pad.pts); padAdd(e); };
+    cv.onpointermove = function (e) { if (pad.pts) { e.preventDefault(); padAdd(e); } };
+    cv.onpointerup = cv.onpointercancel = function () { padFlush(); pad.pts = null; };
+  }
+};
+function padRedraw() { if (!pad || !pad.cv) return; var o = {}; pad.local.forEach(function (s, i) { o[i] = s; }); drawStrokes(pad.cv, o); }
+function padAdd(e) {
+  var r = pad.cv.getBoundingClientRect();
+  var X = Math.max(0, Math.min(1000, Math.round((e.clientX - r.left) / r.width * 1000))), Y = Math.max(0, Math.min(1000, Math.round((e.clientY - r.top) / r.height * 1000)));
+  if (pad.pts.length > 7900) return; pad.pts.push(X, Y); padRedraw();
+  if (!padQ) { padQ = true; setTimeout(function () { padQ = false; padFlush(); }, 45); }
+}
+function padFlush() {
+  if (!pad) return; var p = pad.pts || pad.local[pad.local.length - 1] || [], s = Math.max(0, p.length - 200); s -= s % 2;
+  send({ draw: { k: pad.key, id: pad.id, s: s, p: p.slice(s), c: pad.clr } });
+}
+
+/* ---------------- Holiday Hangman ---------------- */
+var HG_MAX = 7;
+function hgNew(m) { var g = m.g; g.w = pick('hang', HANG, 1)[0]; g.used = []; g.miss = 0; g.ph = 'play'; g.win = null; g.r = (g.r || 0) + 1; g.msg = g.turn + ' goes first.'; hgTurn(m); }
+function hgTurn(m) { var g = m.g; setTimer(20, function () { g.msg = g.turn + ' ran out of time.'; g.turn = other(m, g.turn); hgTurn(m); }); }
+function hgMask(g) { return g.w.split('').map(function (ch) { return /[A-Z]/.test(ch) && g.used.indexOf(ch) < 0 && g.ph === 'play' ? '' : ch; }); }
+function hgMiss(m, msg) {
+  var g = m.g; g.miss++; g.msg = msg;
+  if (g.miss >= HG_MAX) { g.ph = 'melt'; g.msg = 'The snowman melted! New phrase coming…'; setTimer(5, function () { g.turn = other(m, g.turn); hgNew(m); }); return; }
+  g.turn = other(m, g.turn); hgTurn(m);
+}
+function hgWin(m, n) { var g = m.g; g.ph = 'won'; g.win = n; g.msg = n + ' solved it!'; setTimer(5, function () { finish(n); }); }
+function snowman(miss, melted) {
+  function v(i) { return i >= miss ? '' : ' class="gone"'; }
+  return '<svg viewBox="0 0 120 170" class="snowman' + (melted ? ' melted' : '') + '">' +
+    '<ellipse cx="60" cy="162" rx="' + (30 + miss * 4) + '" ry="' + (4 + miss) + '" fill="#bfe6ff55"/>' +
+    '<circle cx="60" cy="128" r="32" fill="#fff"/><circle cx="60" cy="80" r="24" fill="#fff"/><circle cx="60" cy="42" r="18" fill="#fff"/>' +
+    '<g' + v(6) + '><circle cx="60" cy="74" r="3" fill="#13203a"/><circle cx="60" cy="86" r="3" fill="#13203a"/><circle cx="60" cy="118" r="3" fill="#13203a"/></g>' +
+    '<g' + v(5) + '><path d="M84 78l26-14" stroke="#7a4a22" stroke-width="4" stroke-linecap="round"/></g>' +
+    '<g' + v(4) + '><path d="M36 78l-26-14" stroke="#7a4a22" stroke-width="4" stroke-linecap="round"/></g>' +
+    '<g' + v(3) + '><circle cx="53" cy="38" r="2.6" fill="#13203a"/><circle cx="67" cy="38" r="2.6" fill="#13203a"/></g>' +
+    '<g' + v(2) + '><path d="M60 44l16 4-16 2z" fill="#ff8a2a"/></g>' +
+    '<g' + v(1) + '><path d="M40 58h40v8H40z" fill="#ff5d73"/><path d="M66 62h8v22h-8z" fill="#ff5d73"/></g>' +
+    '<g' + v(0) + '><path d="M42 26h36v4H42z" fill="#13203a"/><path d="M49 4h22v23H49z" fill="#13203a"/><path d="M49 20h22v4H49z" fill="#ff5d73"/></g></svg>';
+}
+function phraseTiles(mask, tag) {
+  var words = [], cur = [];
+  mask.forEach(function (ch, i) { if (ch === ' ') { words.push(cur); cur = []; } else cur.push([ch, i]); });
+  words.push(cur);
+  return '<div class="phrase">' + words.map(function (w) {
+    return '<span class="pw2">' + w.map(function (t) { var shown = t[0] !== ''; return '<span class="tile' + (shown ? ' on' : '') + '"' + (shown ? ' data-k="' + tag + t[1] + '"' : '') + '>' + esc(t[0]) + '</span>'; }).join('') + '</span>';
+  }).join('') + '</div>';
+}
+var HANGMAN = {
+  key: 'hang', name: 'Holiday Hangman', short: 'Hangman', icon: '⛄', color: '#7fd7ff',
+  how: ['You take turns guessing letters in the same hidden holiday phrase.', 'Right letter? Go again. Wrong letter? Your turn ends and the snowman melts a little.', 'On your turn you can try to solve the whole phrase instead. 20 seconds per turn.'],
+  win: 'Solve the phrase, or reveal its last letter, to win. If the snowman melts completely, a new phrase starts.',
+  init: function (m) { m.g = { turn: rnd([m.a, m.b]) }; hgNew(m); },
+  act: function (m, n, t, v) {
+    var g = m.g; if (g.ph !== 'play' || n !== g.turn) return;
+    if (t === 'letter') {
+      var L = norm(v).charAt(0); if (!L || g.used.indexOf(L) >= 0) return;
+      g.used.push(L);
+      var cnt = g.w.split('').filter(function (c) { return c === L; }).length;
+      if (!cnt) { hgMiss(m, 'No ' + L + '! ' + other(m, n) + '’s turn.'); return; }
+      if (hgMask(g).indexOf('') < 0) { hgWin(m, n); return; }
+      g.msg = n + ' found ' + cnt + ' ' + L + (cnt > 1 ? '’s' : '') + '! Go again.'; hgTurn(m);
+    }
+    if (t === 'solve') {
+      if (norm(v) === norm(g.w)) { hgWin(m, n); return; }
+      hgMiss(m, n + ' guessed “' + String(v).slice(0, 40) + '” — nope! ' + other(m, n) + '’s turn.');
+    }
+  },
+  podExtra: function (m, n) { return m.g && m.g.ph === 'play' && m.g.turn === n ? '<span class="chk turn">▶ your turn</span>' : ''; },
+  tv: function (m) {
+    var g = m.g, mask = hgMask(g);
+    var keys = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(function (L) { var u = g.used.indexOf(L) >= 0; return '<span class="lk' + (u ? (g.w.indexOf(L) >= 0 ? ' hit' : ' miss') : '') + '">' + L + '</span>'; }).join('');
+    return '<div class="hang"><div class="hgl">' + snowman(g.miss, g.ph === 'melt') + '<p class="dim c">Misses: ' + g.miss + ' of ' + HG_MAX + '</p></div><div class="hgr">' +
+      '<p class="qlbl">Phrase ' + g.r + '</p>' + phraseTiles(mask, 'h' + g.r + '-') + '<div class="lks">' + keys + '</div><p class="gmsg" data-k="hm' + esc(g.msg) + '">' + esc(g.msg) + '</p></div></div>';
+  },
+  pub: function (m, n) { var g = m.g; return { ph: g.ph, mask: hgMask(g), used: g.used, turn: g.turn, msg: g.msg, miss: g.miss, win: g.win }; },
+  phone: function (gs, ctx) {
+    var mask = '<p class="pmask">' + gs.mask.map(function (c) { return c === '' ? '_' : c === ' ' ? '&nbsp;&nbsp;' : esc(c); }).join(' ') + '</p>';
+    if (gs.ph === 'won') return mask + '<div class="big-msg ' + (gs.win === ctx.me ? 'ok' : '') + '">' + (gs.win === ctx.me ? 'You solved it!' : esc(gs.win) + ' solved it!') + '</div>';
+    if (gs.ph === 'melt') return mask + '<div class="big-msg">The snowman melted!</div><p>New phrase coming…</p>';
+    if (!ctx.role || gs.turn !== ctx.me) return mask + '<p class="dim">' + esc(gs.msg) + '</p><div class="big-msg">' + esc(gs.turn) + '’s turn</div>';
+    var kb = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(function (L) { return '<button class="key"' + (gs.used.indexOf(L) >= 0 ? ' disabled' : '') + ' data-a="ga" data-v="letter:' + L + '">' + L + '</button>'; }).join('');
+    return mask + '<div class="big-msg ok pulse">Your turn! <span class="timer" data-timer></span></div><p class="dim">' + esc(gs.msg) + '</p><div class="kbd">' + kb + '</div>' +
+      '<form data-t="solve" class="solve"><input id="solv" autocomplete="off" autocapitalize="characters" placeholder="Solve the phrase"><button class="btn alt">Solve</button></form>';
+  }
+};
+
+/* ---------------- Flip Phrase ---------------- */
+function flNew(m) { var g = m.g; g.w = pick('flip', FLIP, 1)[0]; g.shown = []; g.lock = {}; g.ph = 'play'; g.age = 0; g.stall = 0; g.n++; g.by = null; g.msg = 'Letters flip every second. Type your guess any time!'; }
+function flMask(g) { return g.w.split('').map(function (ch, i) { return /[A-Z]/.test(ch) && g.shown.indexOf(i) < 0 && g.ph === 'play' ? '' : ch; }); }
+var FLIPG = {
+  key: 'flip', name: 'Flip Phrase', short: 'Flip', icon: '🔤', color: '#b69cff',
+  how: ['A hidden holiday phrase is on the board.', 'Letters flip over one at a time. Type your guess on your phone whenever you think you know it.', 'A wrong guess locks you out for 3 seconds.'],
+  win: 'First to solve 2 phrases wins.',
+  init: function (m) { m.g = { sc: scores(m), n: 0 }; flNew(m); },
+  tick: function (m) {
+    var g = m.g; if (g.ph !== 'play') return;
+    Object.keys(g.lock).forEach(function (k) { if (g.lock[k] > 0) g.lock[k]--; });
+    if (++g.age < 3) return;
+    var hid = []; g.w.split('').forEach(function (ch, i) { if (/[A-Z]/.test(ch) && g.shown.indexOf(i) < 0) hid.push(i); });
+    if (hid.length) g.shown.push(rnd(hid));
+    else if (++g.stall >= 10) { g.ph = 'miss'; g.msg = 'Nobody typed it in time!'; setTimer(4, function () { flNew(m); }); }
+  },
+  act: function (m, n, t, v) {
+    var g = m.g; if (t !== 'guess' || g.ph !== 'play' || !side(m, n) || g.lock[n] > 0) return;
+    if (norm(v) === norm(g.w)) {
+      g.sc[n]++; g.by = n; g.ph = 'got'; g.msg = n + ' got it!';
+      setTimer(4, function () { if (g.sc[n] >= 2) finish(n); else flNew(m); });
+    } else { g.lock[n] = 3; g.msg = n + ' guessed “' + String(v).slice(0, 40) + '” — locked out for 3 seconds!'; }
+  },
+  podExtra: function (m, n) { var g = m.g; return g && g.lock[n] > 0 ? '<span class="chk bad">🔒 locked</span>' : ''; },
+  tv: function (m) {
+    var g = m.g;
+    return '<p class="qlbl">Phrase ' + g.n + ' · first to 2</p><div class="flipb">' + phraseTiles(flMask(g), 'f' + g.n + '-') + '</div><p class="gmsg' + (g.ph === 'got' ? ' big' : '') + '" data-k="fm' + esc(g.msg) + '">' + esc(g.msg) + '</p>';
+  },
+  pub: function (m, n) { var g = m.g; return { ph: g.ph, n: g.n, sc: g.sc, lock: g.lock[n] > 0, by: g.by, w: g.ph === 'play' ? '' : g.w }; },
+  phone: function (gs, ctx) {
+    var sc = '<p class="dim">Score: ' + esc(ctx.a) + ' ' + gs.sc[ctx.a] + ' · ' + esc(ctx.b) + ' ' + gs.sc[ctx.b] + ' (first to 2)</p>';
+    if (gs.ph !== 'play') return '<div class="big-msg ' + (gs.by === ctx.me ? 'ok' : '') + '">' + (gs.by ? (gs.by === ctx.me ? 'You got it!' : esc(gs.by) + ' got it!') : 'Nobody got it') + '</div><p>' + esc(gs.w) + '</p>' + sc;
+    if (!ctx.role) return '<div class="big-msg">Watch the board!</div>' + sc;
+    return '<p class="qlbl">Phrase ' + gs.n + ' — watch the TV</p><form data-t="guess" data-keep><input id="flg" autocomplete="off" autocapitalize="characters" placeholder="Type the phrase"' + (gs.lock ? ' disabled' : '') + '><button class="btn"' + (gs.lock ? ' disabled' : '') + '>Guess</button></form>' +
+      '<p class="sent">' + (gs.lock ? '🔒 Wrong — locked out for a few seconds' : '') + '</p>' + sc;
+  }
+};
+
+/* ---------------- Snow Day Wordle ---------------- */
+function judge(g, w) { var r = [0, 0, 0, 0, 0], cnt = {}, i; for (i = 0; i < 5; i++) { if (g[i] === w[i]) r[i] = 2; else cnt[w[i]] = (cnt[w[i]] || 0) + 1; } for (i = 0; i < 5; i++) { if (r[i] !== 2 && cnt[g[i]] > 0) { r[i] = 1; cnt[g[i]]--; } } return r; }
+function wdNew(m) { var g = m.g; g.w = pick('word', WORDS, 1)[0].toLowerCase(); g.b = {}; both(m, function (n) { g.b[n] = { rows: [], done: 0, ok: 0, t: 0 }; }); g.t0 = Date.now(); g.ph = 'play'; g.r = (g.r || 0) + 1; setTimer(180, function () { wdEnd(m); }); }
+function wdEnd(m) {
+  var g = m.g; if (g.ph !== 'play') return; clearTimer();
+  var A = g.b[m.a], B = g.b[m.b];
+  if (!A.ok && !B.ok) { g.ph = 'again'; setTimer(5, function () { wdNew(m); }); return; }
+  var w = A.ok !== B.ok ? (A.ok ? m.a : m.b) : A.rows.length !== B.rows.length ? (A.rows.length < B.rows.length ? m.a : m.b) : (A.t <= B.t ? m.a : m.b);
+  g.ph = 'won'; g.win = w; setTimer(6, function () { finish(w); });
+}
+function secs(ms) { var s = Math.round(ms / 1000); return Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2); }
+function wBoard(rows, letters, cur) {
+  var h = '';
+  for (var i = 0; i < 6; i++) {
+    var row = rows[i]; h += '<div class="wrow">';
+    for (var j = 0; j < 5; j++) {
+      if (row) h += '<span class="tile t' + row.r[j] + '" data-k="w' + i + j + '" style="--i:' + j + '">' + (letters ? row.w[j] : '') + '</span>';
+      else if (i === rows.length && cur != null) h += '<span class="tile' + (cur[j] ? ' typed' : '') + '">' + (cur[j] || '') + '</span>';
+      else h += '<span class="tile"></span>';
+    }
+    h += '</div>';
+  }
+  return '<div class="board">' + h + '</div>';
+}
+function wStatus(b, ended) { return b.ok ? 'Solved in ' + b.rows.length + '! (' + secs(b.t) + ')' : b.done ? 'Out of guesses' : ended ? 'Didn’t finish' : 'Guess ' + (b.rows.length + 1) + ' of 6'; }
+var wd = { key: '', cur: '', n: 0 };
+var WORDLE = {
+  key: 'word', name: 'Snow Day Wordle', short: 'Wordle', icon: '🟩', color: '#6fe3a7',
+  how: ['You both get the same secret 5-letter word.', 'Guess on your phone. Green = right letter, right spot. Yellow = in the word, wrong spot. Gray = not in the word.', 'You get 6 guesses and 3 minutes. The TV shows only your colors, never your letters.'],
+  win: 'Solve it in fewer guesses. Same number of guesses? The faster time wins. If nobody solves it, you get a new word.',
+  init: function (m) { m.g = {}; wdNew(m); },
+  act: function (m, n, t, v) {
+    var g = m.g; if (t !== 'wguess' || g.ph !== 'play' || !side(m, n)) return;
+    var b = g.b[n]; v = String(v).toLowerCase(); if (b.done || !/^[a-z]{5}$/.test(v)) return;
+    b.rows.push({ w: v, r: judge(v, g.w) });
+    if (v === g.w) { b.ok = 1; b.done = 1; b.t = Date.now() - g.t0; }
+    else if (b.rows.length >= 6) { b.done = 1; b.t = Date.now() - g.t0; }
+    if (g.b[m.a].done && g.b[m.b].done) wdEnd(m);
+  },
+  tv: function (m) {
+    var g = m.g, end = g.ph !== 'play';
+    function col(n) { var b = g.b[n]; return '<div class="wcol ' + side(m, n) + (g.win === n ? ' won' : '') + '"><h3>' + esc(n) + '</h3>' + wBoard(b.rows, end) + '<p class="ws">' + wStatus(b, end) + '</p></div>'; }
+    var msg = g.ph === 'again' ? 'Nobody got <b>' + g.w.toUpperCase() + '</b> — new word coming!' : g.ph === 'won' ? 'The word was <b>' + g.w.toUpperCase() + '</b> · ' + esc(g.win) + ' wins!' : 'Word ' + g.r + ' · guess on your phones';
+    return '<div class="wduo">' + col(m.a) + col(m.b) + '</div><p class="gmsg" data-k="wm' + g.ph + g.r + '">' + msg + '</p>';
+  },
+  pub: function (m, n) { var g = m.g, b = g.b[n]; return { ph: g.ph, r: g.r, rows: b ? b.rows : [], done: b ? b.done : 1, ok: b ? b.ok : 0, w: g.ph === 'play' ? '' : g.w, win: g.win || '' }; },
+  phone: function (gs, ctx) {
+    if (!ctx.role) return '<div class="big-msg">Wordle race!</div><p>Watch the colors fill in on the TV.</p>';
+    var sig = ctx.me + gs.r; if (wd.key !== sig || wd.n !== gs.rows.length) { wd.key = sig; wd.n = gs.rows.length; wd.cur = ''; }
+    if (gs.ph === 'won') return '<div class="big-msg ' + (gs.win === ctx.me ? 'ok' : 'bad') + '">' + (gs.win === ctx.me ? 'You win!' : esc(gs.win) + ' wins') + '</div><p>The word was <b>' + gs.w.toUpperCase() + '</b></p>' + wBoard(gs.rows, true);
+    if (gs.ph === 'again') return '<div class="big-msg">Nobody got it!</div><p>It was <b>' + gs.w.toUpperCase() + '</b>. New word coming…</p>';
+    if (gs.done) return wBoard(gs.rows, true) + '<div class="big-msg ' + (gs.ok ? 'ok' : '') + '">' + (gs.ok ? 'Solved in ' + gs.rows.length + '!' : 'Out of guesses') + '</div><p class="dim">Waiting for the other player…</p>';
+    var st = {}; gs.rows.forEach(function (r) { for (var j = 0; j < 5; j++) { var c = r.w[j]; st[c] = Math.max(st[c] == null ? -1 : st[c], r.r[j]); } });
+    var kb = ['qwertyuiop', 'asdfghjkl', '+zxcvbnm-'].map(function (row) {
+      return '<div class="kr">' + row.split('').map(function (c) {
+        if (c === '+') return '<button class="key wide" data-a="wk" data-v="ENTER">Enter</button>';
+        if (c === '-') return '<button class="key wide" data-a="wk" data-v="DEL">⌫</button>';
+        return '<button class="key' + (st[c] != null ? ' k' + st[c] : '') + '" data-a="wk" data-v="' + c + '">' + c + '</button>';
+      }).join('') + '</div>';
+    }).join('');
+    return '<p class="qlbl">Guess ' + (gs.rows.length + 1) + ' of 6 <span class="timer" data-timer></span></p>' + wBoard(gs.rows, true, wd.cur) + '<p class="sent">' + (wd.cur.length === 5 ? 'Tap Enter' : '') + '</p><div class="wkb">' + kb + '</div>';
+  },
+  phoneAct: function (a, v) {
+    if (a !== 'wk') return;
+    if (v === 'DEL') wd.cur = wd.cur.slice(0, -1);
+    else if (v === 'ENTER') { if (wd.cur.length !== 5) return; sendAct('wguess', wd.cur); wd.cur = ''; wd.n = -1; }
+    else if (wd.cur.length < 5) wd.cur += v;
+    renderPhone(true);
+  }
+};
+
+/* ---------------- The Estimator ---------------- */
+function esAsk(m) { var g = m.g; g.ph = 'ask'; g.ans = {}; g.pt = []; setTimer(30, function () { esReveal(m); }); }
+function esReveal(m) {
+  var g = m.g; if (g.ph !== 'ask') return; clearTimer();
+  var q = g.qs[g.i], d = {}; both(m, function (n) { d[n] = g.ans[n] == null ? Infinity : Math.abs(g.ans[n] - q.a); });
+  if (d[m.a] < d[m.b]) g.pt = [m.a]; else if (d[m.b] < d[m.a]) g.pt = [m.b]; else g.pt = isFinite(d[m.a]) ? [m.a, m.b] : [];
+  g.pt.forEach(function (n) { g.sc[n]++; });
+  g.ph = 'reveal'; setTimer(8, function () { esNext(m); });
+}
+function esNext(m) {
+  var g = m.g, A = g.sc[m.a], B = g.sc[m.b];
+  if (Math.max(A, B) >= 2 && A !== B) { finish(A > B ? m.a : m.b); return; }
+  g.i++; if (g.i >= g.qs.length) g.qs = g.qs.concat(pick('est', EST, 5)); esAsk(m);
+}
+var ESTIMATOR = {
+  key: 'est', name: 'The Estimator', short: 'Estimate', icon: '📏', color: '#ffe066',
+  how: ['You get a question about how long, tall, heavy or big something is.', 'You both type your best guess on your phone. 30 seconds.', 'Closest guess gets a point. An exact tie gives you both a point.'],
+  win: 'First to 2 points wins. Tied at 2? Keep going until someone pulls ahead.',
+  init: function (m) { m.g = { qs: pick('est', EST, 8), i: 0, sc: scores(m), ans: {}, pt: [] }; esAsk(m); },
+  act: function (m, n, t, v) {
+    var g = m.g; v = +v; if (t !== 'est' || g.ph !== 'ask' || !side(m, n) || g.ans[n] != null || !isFinite(v)) return;
+    g.ans[n] = v; if (g.ans[m.a] != null && g.ans[m.b] != null) esReveal(m);
+  },
+  podExtra: function (m, n) { var g = m.g; return g && g.ph === 'ask' ? (g.ans[n] != null ? '<span class="chk">✔ locked in</span>' : '<span class="chk dim">thinking…</span>') : ''; },
+  tv: function (m) {
+    var g = m.g, q = g.qs[g.i], h = '<p class="qlbl" data-k="eq' + g.i + '">Question ' + (g.i + 1) + ' · first to 2</p><h2 class="q" data-k="eqq' + g.i + '">' + esc(q.q) + '</h2><p class="unit">Answer in <b>' + esc(q.u) + '</b></p>';
+    if (g.ph === 'ask') return h + '<p class="gmsg">Lock in your guess on your phones!</p>';
+    var vals = [q.a]; both(m, function (n) { if (g.ans[n] != null) vals.push(g.ans[n]); });
+    var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals), pad = (hi - lo) * .12 || Math.max(1, Math.abs(hi) * .2);
+    lo -= pad; hi += pad;
+    function x(v) { return ((v - lo) / (hi - lo) * 100).toFixed(2); }
+    var marks = '<div class="mk ans" data-k="ea' + g.i + '" style="--x:' + x(q.a) + '%"><b>' + fmt(q.a) + '</b><small>actual</small></div>';
+    both(m, function (n) {
+      var v = g.ans[n]; if (v == null) return;
+      marks += '<div class="mk ' + side(m, n) + (g.pt.indexOf(n) >= 0 ? ' pt' : '') + '" data-k="e' + side(m, n) + g.i + '" style="--x:' + x(v) + '%"><b>' + fmt(v) + '</b><small>' + esc(n) + ' · off by ' + fmt(Math.abs(v - q.a)) + '</small></div>';
+    });
+    var who = g.pt.length === 2 ? 'Exact tie — a point each!' : g.pt.length ? esc(g.pt[0]) + ' was closer! +1' : 'Nobody answered.';
+    return h + '<div class="nline">' + marks + '</div><p class="gmsg big" data-k="ew' + g.i + '">' + who + '</p>';
+  },
+  pub: function (m, n) { var g = m.g, q = g.qs[g.i], rev = g.ph === 'reveal'; return { ph: g.ph, i: g.i, q: q.q, u: q.u, mine: g.ans[n] == null ? null : g.ans[n], a: rev ? q.a : null, pt: rev ? g.pt : [], sc: g.sc }; },
+  phone: function (gs, ctx) {
+    var h = '<p class="pq">' + esc(gs.q) + '</p>', sc = '<p class="dim">Score: ' + esc(ctx.a) + ' ' + gs.sc[ctx.a] + ' · ' + esc(ctx.b) + ' ' + gs.sc[ctx.b] + '</p>';
+    if (gs.ph === 'reveal') return h + '<div class="big-msg ' + (gs.pt.indexOf(ctx.me) >= 0 ? 'ok' : '') + '" data-k="er' + gs.i + '">' + fmt(gs.a) + ' ' + esc(gs.u) + '</div>' + (ctx.role ? '<p>' + (gs.pt.indexOf(ctx.me) >= 0 ? 'You get the point!' : 'They were closer.') + '</p>' : '') + sc;
+    if (!ctx.role) return h + '<p class="dim">Make your own guess in your head!</p>';
+    if (gs.mine != null) return h + '<div class="big-msg">Locked in: ' + fmt(gs.mine) + ' ' + esc(gs.u) + '</div><p class="dim">Waiting…</p>';
+    return h + '<p class="qlbl"><span class="timer" data-timer></span></p><form data-t="est" data-num><input id="estv" type="number" inputmode="decimal" step="any" placeholder="Your guess"><span class="unit">' + esc(gs.u) + '</span><button class="btn">Lock in</button></form>' + sc;
+  }
+};
+
+/* ---------------- the wheel ---------------- */
+var GAMES = [
+  triviaGame({ key: 'trivia', name: 'General Trivia', short: 'Trivia', icon: '❓', color: '#ff5d73', bank: TRIVIA }),
+  triviaGame({ key: 'movies', name: 'Holiday Movie Trivia', short: 'Movies', icon: '🎬', color: '#f7a8ff', bank: MOVIES }),
+  SKETCH, HANGMAN, FLIPG, WORDLE, ESTIMATOR
+];
+var GAME = {}; GAMES.forEach(function (g) { GAME[g.key] = g; });
