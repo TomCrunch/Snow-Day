@@ -9,7 +9,16 @@
 <script src="https://unpkg.com/qrcode-generator@1.4.4/qrcode.js"></script>
 <script>var V=Date.now();document.write('<link rel="stylesheet" href="style.css?'+V+'">')</script>
 <style>
-.mega::after{content:'A Crunch Games Original';display:block;margin-top:.35em;font:700 .26em/1 Nunito,system-ui,sans-serif;letter-spacing:.22em;text-transform:uppercase;color:var(--gold);-webkit-text-fill-color:var(--gold);animation:rise .6s .5s both}
+/* Bigger text for TVs: scales with the screen (no size cap) */
+body:not(.phone){font-size:max(14px,min(1.8vw,3.2vh));line-height:1.35}
+.mega{font-size:5.2em}.sub{font-size:1.35em}
+.gstrip span{font-size:1.9em}.gstrip small{font-size:.42em}
+.qr.big{flex-direction:column;text-align:center;max-width:16em;padding:1em 1.2em}
+.qr.big svg{width:12em;height:12em}.qr b{font-size:2.8em}
+.pchip{font-size:1.5em}
+.mk.b{color:var(--b)}
+/* "A Crunch Games Original" under the title */
+.mega::after{content:'A Crunch Games Original';display:block;margin-top:.35em;font:700 .26em/1 Nunito,system-ui,sans-serif;letter-spacing:.22em;text-transform:uppercase;color:var(--gold);-webkit-text-fill-color:var(--gold)}
 .mega.win::after,.mega.sm::after{content:none}
 .pw .mega.sm::after{content:'A Crunch Games Original';font-size:.3em}
 .logo small{font:800 .5em Nunito,system-ui,sans-serif;color:var(--gold);letter-spacing:.12em;text-transform:uppercase;margin-left:.6em;vertical-align:middle}

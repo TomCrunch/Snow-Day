@@ -29,3 +29,8 @@ The host always has **Referee** buttons under each game (press twice to confirm)
 - If the TV reloads mid-tournament, the bracket is restored and the join code stays the same; phones reconnect on their own.
 - To test on one computer, open `index.html?local=1` in one tab (the TV) and the join link in other tabs. No internet needed for that.
 - Question banks live in `data.js` — add your own trivia, phrases, words and estimates there.
+
+## Where the questions come from
+
+- **General Trivia** pulls live from the [Open Trivia Database](https://opentdb.com) (free, a few thousand questions, licensed CC BY-SA 4.0). Hard questions are skipped, and a session token stops repeats across game nights. If the internet is down it falls back to the ~100 built-in questions in `data.js`.
+- **Holiday Movie Trivia** (~125), **Estimator** (~115), Hangman phrases, Flip Phrases, Wordle words and drawing prompts are all built in (`data.js`). The game remembers which ones it has used on that TV and won't repeat any until it has gone through the whole list.
