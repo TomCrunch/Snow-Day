@@ -1,15 +1,22 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Snow Day</title>
+<title>Snow Day · A Crunch Games Original</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>❄️</text></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="https://unpkg.com/qrcode-generator@1.4.4/qrcode.js"></script>
 <script>var V=Date.now();document.write('<link rel="stylesheet" href="style.css?'+V+'">')</script>
+<style>
+.mega::after{content:'A Crunch Games Original';display:block;margin-top:.35em;font:700 .26em/1 Nunito,system-ui,sans-serif;letter-spacing:.22em;text-transform:uppercase;color:var(--gold);-webkit-text-fill-color:var(--gold);animation:rise .6s .5s both}
+.mega.win::after,.mega.sm::after{content:none}
+.pw .mega.sm::after{content:'A Crunch Games Original';font-size:.3em}
+.logo small{font:800 .5em Nunito,system-ui,sans-serif;color:var(--gold);letter-spacing:.12em;text-transform:uppercase;margin-left:.6em;vertical-align:middle}
+body.phone .logo small{display:none}
+</style>
 </head><body>
-<header><span class="logo">❄ Snow Day</span><span class="chip" id="net">Starting…</span></header>
+<header><span class="logo">❄ Snow Day<small>A Crunch Games Original</small></span><span class="chip" id="net">Starting…</span></header>
 <main id="app"></main>
 <script>document.write('<script src="data.js?'+V+'"><\/script><script src="games.js?'+V+'"><\/script><script src="app.js?'+V+'"><\/script>')</script>
 </body></html>
