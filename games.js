@@ -7,9 +7,49 @@ function both(m, fn) { fn(m.a); fn(m.b); }
 function scores(m) { var s = {}; s[m.a] = 0; s[m.b] = 0; return s; }
 function L4(j) { return 'ABCD'[j]; }
 
+/* ---------------- TV text sizing: big by default, shrink only if a busy screen would run off the bottom ---------------- */
+function fitTV() {
+  var b = document.body, app = document.getElementById('app'); b.style.fontSize = '';
+  if (isPhone || !app) return;
+  var f = parseFloat(getComputedStyle(b).fontSize);
+  for (var i = 0; i < 14 && app.offsetTop + app.scrollHeight > innerHeight + 2 && f > 12; i++) { f *= .94; b.style.fontSize = f + 'px'; }
+}
+if (typeof MutationObserver === 'function') new MutationObserver(function () { fitTV(); }).observe(document.getElementById('app'), { childList: true });
+addEventListener('resize', function () { clearTimeout(fitTV.t); fitTV.t = setTimeout(fitTV, 200); });
+
+/* ---------------- Live general trivia: Open Trivia Database (opentdb.com, CC BY-SA 4.0) ----------------
+   The TV keeps a pool of easy/medium questions topped up in the background. A session token stops
+   repeats across game nights. If the internet is down, General Trivia uses the built-in TRIVIA list. */
+var OTDB = { pool: [], token: '', busy: false };
+try { OTDB.token = localStorage.getItem('snowday-otdb') || ''; } catch (e) {}
+function otdbDec(s) { try { return decodeURIComponent(s); } catch (e) { return s; } }
+function otdbFill() {
+  if (typeof fetch !== 'function' || isPhone || OTDB.busy || OTDB.pool.length >= 40) return;
+  OTDB.busy = true;
+  function done(retry) { OTDB.busy = false; if (retry) setTimeout(otdbFill, retry); }
+  function getToken() {
+    return fetch('https://opentdb.com/api_token.php?command=request').then(function (r) { return r.json(); })
+      .then(function (d) { OTDB.token = d.token || ''; try { localStorage.setItem('snowday-otdb', OTDB.token); } catch (e) {} });
+  }
+  (OTDB.token ? Promise.resolve() : getToken()).then(function () {
+    return fetch('https://opentdb.com/api.php?amount=50&type=multiple&encode=url3986' + (OTDB.token ? '&token=' + OTDB.token : ''));
+  }).then(function (r) { return r.json(); }).then(function (d) {
+    if (d.response_code === 0) {
+      d.results.forEach(function (q) {
+        if (otdbDec(q.difficulty) === 'hard') return;
+        OTDB.pool.push([otdbDec(q.question), otdbDec(q.correct_answer)].concat(q.incorrect_answers.map(otdbDec)));
+      });
+      done(OTDB.pool.length < 40 ? 6000 : 0);
+    } else if (d.response_code === 3 || d.response_code === 4) { OTDB.token = ''; done(6000); }   /* token expired or used up */
+    else done(6000);                                                                             /* rate limited: try again */
+  }).catch(function () { done(60000); });
+}
+setTimeout(otdbFill, 2000);
+
 /* ---------------- Trivia (general + holiday movies) ---------------- */
 function mkQ(r) { var o = shuffle(r.slice(1)); return { q: r[0], o: o, c: o.indexOf(r[1]) }; }
 function triviaGame(o) {
+  function more(n) { if (o.live && OTDB.pool.length >= n) { var q = OTDB.pool.splice(0, n); otdbFill(); return q; } return pick(o.key, o.bank, n); }
   function ask(m) { var g = m.g; g.ph = 'ask'; g.ans = {}; g.t0 = Date.now(); setTimer(20, function () { reveal(m); }); }
   function reveal(m) {
     var g = m.g; if (g.ph !== 'ask') return; clearTimer();
@@ -25,14 +65,14 @@ function triviaGame(o) {
       g.tb = true;
     }
     g.i++;
-    if (g.i >= g.qs.length) g.qs = g.qs.concat(pick(o.key, o.bank, 5).map(mkQ));
+    if (g.i >= g.qs.length) g.qs = g.qs.concat(more(5).map(mkQ));
     ask(m);
   }
   return {
     key: o.key, name: o.name, short: o.short, icon: o.icon, color: o.color,
     how: ['Five questions. You both answer on your phones.', 'You get 20 seconds per question.', 'Tied after five? Question 6 is a speed round: first right answer wins, and a wrong answer locks you out.'],
     win: 'Most correct answers out of 5 wins. A tie goes to the speed question.',
-    init: function (m) { m.g = { qs: pick(o.key, o.bank, 10).map(mkQ), i: 0, sc: scores(m), ans: {}, tb: false, tbWin: null }; ask(m); },
+    init: function (m) { m.g = { qs: more(10).map(mkQ), i: 0, sc: scores(m), ans: {}, tb: false, tbWin: null }; ask(m); },
     act: function (m, n, t, v) {
       var g = m.g; v = +v;
       if (t !== 'ans' || g.ph !== 'ask' || !side(m, n) || g.ans[n] || !(v >= 0 && v < 4)) return;
@@ -247,19 +287,20 @@ var HANGMAN = {
 };
 
 /* ---------------- Flip Phrase ---------------- */
-function flNew(m) { var g = m.g; g.w = pick('flip', FLIP, 1)[0]; g.shown = []; g.lock = {}; g.ph = 'play'; g.age = 0; g.stall = 0; g.n++; g.by = null; g.msg = 'Letters flip every second. Type your guess any time!'; }
+var FLIP_EVERY = 4; /* seconds between letter flips */
+function flNew(m) { var g = m.g; g.w = pick('flip', FLIP, 1)[0]; g.shown = []; g.lock = {}; g.ph = 'play'; g.age = 0; g.stall = 0; g.n++; g.by = null; g.msg = 'A new letter flips every ' + FLIP_EVERY + ' seconds. Type your guess any time!'; }
 function flMask(g) { return g.w.split('').map(function (ch, i) { return /[A-Z]/.test(ch) && g.shown.indexOf(i) < 0 && g.ph === 'play' ? '' : ch; }); }
 var FLIPG = {
   key: 'flip', name: 'Flip Phrase', short: 'Flip', icon: '🔤', color: '#b69cff',
-  how: ['A hidden holiday phrase is on the board.', 'Letters flip over one at a time. Type your guess on your phone whenever you think you know it.', 'A wrong guess locks you out for 3 seconds.'],
+  how: ['A hidden holiday phrase is on the board.', 'A new letter flips over every 4 seconds. Type your guess on your phone whenever you think you know it.', 'A wrong guess locks you out for 3 seconds.'],
   win: 'First to solve 2 phrases wins.',
   init: function (m) { m.g = { sc: scores(m), n: 0 }; flNew(m); },
   tick: function (m) {
     var g = m.g; if (g.ph !== 'play') return;
     Object.keys(g.lock).forEach(function (k) { if (g.lock[k] > 0) g.lock[k]--; });
-    if (++g.age < 3) return;
+    g.age++;
     var hid = []; g.w.split('').forEach(function (ch, i) { if (/[A-Z]/.test(ch) && g.shown.indexOf(i) < 0) hid.push(i); });
-    if (hid.length) g.shown.push(rnd(hid));
+    if (hid.length) { if (g.age % FLIP_EVERY === 0) g.shown.push(rnd(hid)); }
     else if (++g.stall >= 10) { g.ph = 'miss'; g.msg = 'Nobody typed it in time!'; setTimer(4, function () { flNew(m); }); }
   },
   act: function (m, n, t, v) {
@@ -360,7 +401,8 @@ function esAsk(m) { var g = m.g; g.ph = 'ask'; g.ans = {}; g.pt = []; setTimer(3
 function esReveal(m) {
   var g = m.g; if (g.ph !== 'ask') return; clearTimer();
   var q = g.qs[g.i], d = {}; both(m, function (n) { d[n] = g.ans[n] == null ? Infinity : Math.abs(g.ans[n] - q.a); });
-  if (d[m.a] < d[m.b]) g.pt = [m.a]; else if (d[m.b] < d[m.a]) g.pt = [m.b]; else g.pt = isFinite(d[m.a]) ? [m.a, m.b] : [];
+  g.tie = d[m.a] === d[m.b] && isFinite(d[m.a]);
+  g.pt = d[m.a] < d[m.b] ? [m.a] : d[m.b] < d[m.a] ? [m.b] : [];
   g.pt.forEach(function (n) { g.sc[n]++; });
   g.ph = 'reveal'; setTimer(8, function () { esNext(m); });
 }
@@ -371,8 +413,8 @@ function esNext(m) {
 }
 var ESTIMATOR = {
   key: 'est', name: 'The Estimator', short: 'Estimate', icon: '📏', color: '#ffe066',
-  how: ['You get a question about how long, tall, heavy or big something is.', 'You both type your best guess on your phone. 30 seconds.', 'Closest guess gets a point. An exact tie gives you both a point.'],
-  win: 'First to 2 points wins. Tied at 2? Keep going until someone pulls ahead.',
+  how: ['You get a question about how long, tall, heavy or big something is.', 'You both type your best guess on your phone. 30 seconds.', 'Closest guess gets a point. A tie scores nothing for either of you.'],
+  win: 'First to 2 points wins.',
   init: function (m) { m.g = { qs: pick('est', EST, 8), i: 0, sc: scores(m), ans: {}, pt: [] }; esAsk(m); },
   act: function (m, n, t, v) {
     var g = m.g; v = +v; if (t !== 'est' || g.ph !== 'ask' || !side(m, n) || g.ans[n] != null || !isFinite(v)) return;
@@ -391,13 +433,13 @@ var ESTIMATOR = {
       var v = g.ans[n]; if (v == null) return;
       marks += '<div class="mk ' + side(m, n) + (g.pt.indexOf(n) >= 0 ? ' pt' : '') + '" data-k="e' + side(m, n) + g.i + '" style="--x:' + x(v) + '%"><b>' + fmt(v) + '</b><small>' + esc(n) + ' · off by ' + fmt(Math.abs(v - q.a)) + '</small></div>';
     });
-    var who = g.pt.length === 2 ? 'Exact tie — a point each!' : g.pt.length ? esc(g.pt[0]) + ' was closer! +1' : 'Nobody answered.';
+    var who = g.pt.length ? esc(g.pt[0]) + ' was closer! +1' : g.tie ? 'A tie — no point for either player.' : 'Nobody answered.';
     return h + '<div class="nline">' + marks + '</div><p class="gmsg big" data-k="ew' + g.i + '">' + who + '</p>';
   },
   pub: function (m, n) { var g = m.g, q = g.qs[g.i], rev = g.ph === 'reveal'; return { ph: g.ph, i: g.i, q: q.q, u: q.u, mine: g.ans[n] == null ? null : g.ans[n], a: rev ? q.a : null, pt: rev ? g.pt : [], sc: g.sc }; },
   phone: function (gs, ctx) {
     var h = '<p class="pq">' + esc(gs.q) + '</p>', sc = '<p class="dim">Score: ' + esc(ctx.a) + ' ' + gs.sc[ctx.a] + ' · ' + esc(ctx.b) + ' ' + gs.sc[ctx.b] + '</p>';
-    if (gs.ph === 'reveal') return h + '<div class="big-msg ' + (gs.pt.indexOf(ctx.me) >= 0 ? 'ok' : '') + '" data-k="er' + gs.i + '">' + fmt(gs.a) + ' ' + esc(gs.u) + '</div>' + (ctx.role ? '<p>' + (gs.pt.indexOf(ctx.me) >= 0 ? 'You get the point!' : 'They were closer.') + '</p>' : '') + sc;
+    if (gs.ph === 'reveal') return h + '<div class="big-msg ' + (gs.pt.indexOf(ctx.me) >= 0 ? 'ok' : '') + '" data-k="er' + gs.i + '">' + fmt(gs.a) + ' ' + esc(gs.u) + '</div>' + (ctx.role ? '<p>' + (gs.pt.indexOf(ctx.me) >= 0 ? 'You get the point!' : gs.pt.length ? 'They were closer.' : 'No point this time.') + '</p>' : '') + sc;
     if (!ctx.role) return h + '<p class="dim">Make your own guess in your head!</p>';
     if (gs.mine != null) return h + '<div class="big-msg">Locked in: ' + fmt(gs.mine) + ' ' + esc(gs.u) + '</div><p class="dim">Waiting…</p>';
     return h + '<p class="qlbl"><span class="timer" data-timer></span></p><form data-t="est" data-num><input id="estv" type="number" inputmode="decimal" step="any" placeholder="Your guess"><span class="unit">' + esc(gs.u) + '</span><button class="btn">Lock in</button></form>' + sc;
@@ -406,7 +448,7 @@ var ESTIMATOR = {
 
 /* ---------------- the wheel ---------------- */
 var GAMES = [
-  triviaGame({ key: 'trivia', name: 'General Trivia', short: 'Trivia', icon: '❓', color: '#ff5d73', bank: TRIVIA }),
+  triviaGame({ key: 'trivia', name: 'General Trivia', short: 'Trivia', icon: '❓', color: '#ff5d73', bank: TRIVIA, live: true }),
   triviaGame({ key: 'movies', name: 'Holiday Movie Trivia', short: 'Movies', icon: '🎬', color: '#f7a8ff', bank: MOVIES }),
   SKETCH, HANGMAN, FLIPG, WORDLE, ESTIMATOR
 ];
