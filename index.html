@@ -7,6 +7,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="https://unpkg.com/qrcode-generator@1.4.4/qrcode.js"></script>
+<script src="https://unpkg.com/mqtt@5.17.0/dist/mqtt.min.js"></script>
 <script>var V=Date.now();document.write('<link rel="stylesheet" href="style.css?'+V+'">')</script>
 <style>
 /* Bigger text for TVs: scales with the screen (no size cap) */
@@ -17,6 +18,7 @@ body:not(.phone){font-size:max(14px,min(1.8vw,3.2vh));line-height:1.35}
 .qr.big svg{width:12em;height:12em}.qr b{font-size:2.8em}
 .pchip{font-size:1.5em}
 .mk.b{color:var(--b)}
+.dcol.anon h3{color:var(--gold)}
 /* "A Crunch Games Original" under the title */
 .mega::after{content:'A Crunch Games Original';display:block;margin-top:.35em;font:700 .26em/1 Nunito,system-ui,sans-serif;letter-spacing:.22em;text-transform:uppercase;color:var(--gold);-webkit-text-fill-color:var(--gold)}
 .mega.win::after,.mega.sm::after{content:none}

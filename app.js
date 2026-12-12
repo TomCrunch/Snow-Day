@@ -366,37 +366,75 @@ function restore() {
 }
 
 /* ================= networking ================= */
-/* Two transports: PeerJS (real phones) and BroadcastChannel (?local=1, tabs on one computer for testing) */
+/* Phones reach the TV one of three ways:
+   1. PeerJS: a direct peer-to-peer link (fastest, but some Wi-Fi routers block it)
+   2. A public MQTT relay over a secure websocket: works on any network that can load a web page
+   3. BroadcastChannel (?local=1): tabs on one computer, for testing
+   The TV listens on all of them at once. Phones try the direct link first, then the relays. */
+var RELAYS = (function () { var r = /[?&]relay=([^&#]+)/.exec(location.search); return r ? [decodeURIComponent(r[1])] : ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt']; })();
+var TOPIC = 'crunchgames/snowday/v1/';
+/* a bus carries {to, from, t, d} messages and delivers the ones addressed to myId */
+function makeBus(kind, room, myId, onMsg, onUp) {
+  if (kind === 'local') {
+    var bc = new BroadcastChannel('snowday-' + room);
+    bc.onmessage = function (e) { var d = e.data; if (d && d.to === myId) onMsg(d); };
+    setTimeout(onUp, 0);
+    return { post: function (m) { bc.postMessage(m); }, close: function () { try { bc.close(); } catch (e) {} } };
+  }
+  var dead = { post: function () {}, close: function () {} };
+  if (typeof mqtt === 'undefined') return dead;
+  var base = TOPIC + room.toLowerCase() + '/', up = false, cl;
+  try { cl = mqtt.connect(kind, { clientId: 'sd' + nk() + nk(), clean: true, keepalive: 30, connectTimeout: 7000, reconnectPeriod: 3000 }); } catch (e) { return dead; }
+  cl.on('connect', function () { cl.subscribe(base + myId, { qos: 0 }, function (err) { if (!err && !up) { up = true; onUp(); } }); });
+  cl.on('message', function (t, buf) { try { var d = JSON.parse(String(buf)); if (d && d.to === myId) onMsg(d); } catch (e) {} });
+  cl.on('error', function () {});
+  return { post: function (m) { try { cl.publish(base + m.to, JSON.stringify(m), { qos: 0 }); } catch (e) {} }, close: function () { try { cl.end(true); } catch (e) {} } };
+}
 var conns = new Map(), peer = null;
-function hostStart(want, tries) {
+function hostBus(kind) {
+  var byId = {}, bus;
+  function reply(to, t, d) { bus.post({ to: to, from: 'host', t: t, d: d }); }
+  bus = makeBus(kind, code, 'host', function (m) {
+    var c = byId[m.from];
+    if (m.t === 'hi') {
+      if (!c) { c = byId[m.from] = { id: m.from, name: '', send: function (o) { reply(m.from, 'd', o); } }; conns.set(kind + '|' + m.from, c); }
+      c.seen = Date.now(); reply(m.from, 'ok'); render(); return;
+    }
+    if (!c) { if (m.t !== 'bye') reply(m.from, 'gone'); return; }       /* e.g. the TV reloaded: tell the phone to rejoin */
+    c.seen = Date.now();
+    if (m.t === 'd') onData(c, m.d);
+    else if (m.t === 'ping') reply(m.from, 'pong');
+    else if (m.t === 'bye') { conns.delete(kind + '|' + m.from); delete byId[m.from]; render(); }
+  }, function () { render(); });
+  /* phones ping every 5s; drop any we haven't heard from in 25s */
+  setInterval(function () {
+    var now = Date.now(), ch = false;
+    Object.keys(byId).forEach(function (id) { if (now - byId[id].seen > 25000) { conns.delete(kind + '|' + id); delete byId[id]; ch = true; } });
+    if (ch) render();
+  }, 5000);
+}
+function hostStart(want) {
   var L = 'BCDFGHJKLMNPQRSTVWXZ';
   code = want || ''; if (!code) for (var i = 0; i < 4; i++) code += L[Math.random() * L.length | 0];
-  if (LOCAL) {
-    var bc = new BroadcastChannel('snowday-' + code), byId = {};
-    bc.onmessage = function (e) {
-      var d = e.data; if (!d || d.to !== 'host') return;
-      if (d.t === 'hi') { var c = { id: d.from, name: '', send: function (o) { bc.postMessage({ to: d.from, t: 'd', d: o }); } }; byId[d.from] = c; conns.set(d.from, c); bc.postMessage({ to: d.from, t: 'ok' }); render(); }
-      else if (d.t === 'd' && byId[d.from]) onData(byId[d.from], d.d);
-      else if (d.t === 'bye' && byId[d.from]) { conns.delete(d.from); delete byId[d.from]; render(); }
-    };
-    render(); return;
-  }
-  if (typeof Peer !== 'function') { $('#net').textContent = 'Offline — check internet'; return; }
+  if (LOCAL) { hostBus('local'); render(); return; }
+  RELAYS.forEach(hostBus);
+  render();
+  claimPeer(0);
+}
+function claimPeer(tries) {
+  if (typeof Peer !== 'function') return;                                /* relays still work */
   try { peer = new Peer('snow-day-' + code.toLowerCase()); } catch (e) { return; }
   peer.on('open', function () { render(); });
   peer.on('connection', function (pc) {
     var c = { id: pc.peer, name: '', send: function (o) { try { if (pc.open) pc.send(o); } catch (e) {} } };
-    pc.on('open', function () { conns.set(pc.peer, c); render(); });
+    pc.on('open', function () { conns.set('peer|' + pc.peer, c); render(); });
     pc.on('data', function (d) { onData(c, d); });
-    pc.on('close', function () { conns.delete(pc.peer); render(); });
+    pc.on('close', function () { conns.delete('peer|' + pc.peer); render(); });
   });
   peer.on('disconnected', function () { try { if (!peer.destroyed) peer.reconnect(); } catch (e) {} });
   peer.on('error', function (e) {
-    if (e && e.type === 'unavailable-id') {
-      try { peer.destroy(); } catch (x) {}
-      tries = (tries || 0) + 1;
-      setTimeout(function () { hostStart(tries < 5 ? code : '', tries < 5 ? tries : 0); }, 2000);
-    }
+    /* the code is still held from before a reload: keep retrying; phones use the relays meanwhile */
+    if (e && e.type === 'unavailable-id' && tries < 20) { try { peer.destroy(); } catch (x) {} setTimeout(function () { claimPeer(tries + 1); }, 3000); }
   });
 }
 function onData(c, d) {
@@ -443,16 +481,28 @@ function becomePhone() { isPhone = true; document.body.classList.add('phone'); n
 function backToTV() { location.replace(location.pathname + location.search); }
 function send(o) { if (link) link.send(o); }
 function sendAct(t, v) { send({ act: { t: t, v: v, k: hostSt && hostSt.m ? hostSt.m.key : '' } }); }
+var joinTry = 0;
 function phoneJoin(c) {
   c = norm(c).slice(0, 4); pjoin.code = c;
   if (c.length !== 4) { pjoin.err = 'Codes are 4 letters.'; renderPhone(true); return; }
+  var old = link; link = null; if (old && old.close) old.close();
   pjoin.err = 'Connecting…'; renderPhone(true);
-  var done = false;
-  function ok(l) { done = true; link = l; pjoin.err = ''; pjoin.tries = 0; if (me) send({ join: me }); renderPhone(true); }
-  function fail(msg) { if (done) return; done = true; link = null; pjoin.err = msg; renderPhone(true); }
-  function lost() {
-    if (!link) return; link = null; hostSt = null; pjoin.tries++;
-    if (pjoin.tries < 25) { pjoin.err = 'Reconnecting to the TV…'; renderPhone(true); setTimeout(function () { if (!link) phoneJoin(pjoin.code); }, 3000); }
+  var attempt = ++joinTry, done = false;
+  var last = ''; try { last = localStorage.getItem('snowday-route') || ''; } catch (e) {}
+  var routes = LOCAL ? ['local'] : ['peer'].concat(RELAYS);
+  if (routes.indexOf(last) > 0) { routes.splice(routes.indexOf(last), 1); routes.unshift(last); }   /* start with whatever worked last time */
+  var k = 0;
+  function live() { return attempt === joinTry; }
+  function ok(l, route) {
+    if (done || !live()) { l.close(); return; }
+    done = true; link = l; pjoin.err = ''; pjoin.tries = 0;
+    try { localStorage.setItem('snowday-route', route); } catch (e) {}
+    if (me) send({ join: me }); renderPhone(true);
+  }
+  function lost(l) {
+    if (link !== l) return;
+    link = null; hostSt = null; pjoin.tries++; l.close();
+    if (pjoin.tries < 40) { pjoin.err = 'Reconnecting to the TV…'; renderPhone(true); setTimeout(function () { if (!link) phoneJoin(pjoin.code); }, 2000); }
     else { pjoin.err = 'Lost the TV. Join again with the code.'; renderPhone(true); }
   }
   function data(d) {
@@ -460,25 +510,44 @@ function phoneJoin(c) {
     if (d.err) { me = ''; pjoin.nameErr = d.err; renderPhone(true); return; }
     if (d.st) { hostSt = d.st; renderPhone(); }
   }
-  if (LOCAL) {
-    var id = nk(), bc = new BroadcastChannel('snowday-' + c);
-    var l = { send: function (o) { bc.postMessage({ to: 'host', from: id, t: 'd', d: o }); } };
-    bc.onmessage = function (e) { var d = e.data; if (!d || d.to !== id) return; if (d.t === 'ok') ok(l); else if (d.t === 'd') data(d.d); };
-    bc.postMessage({ to: 'host', from: id, t: 'hi' });
-    addEventListener('beforeunload', function () { bc.postMessage({ to: 'host', from: id, t: 'bye' }); });
-    setTimeout(function () { fail('No TV found with code ' + c + '.'); }, 3000);
-    return;
+  function next() {
+    if (done || !live()) return;
+    if (k >= routes.length) { pjoin.err = 'Couldn’t reach the TV with code ' + c + '. Check the code and try again.'; renderPhone(true); return; }
+    var route = routes[k++];
+    if (k > 1) { pjoin.err = 'Connecting… (trying another route)'; renderPhone(true); }
+    if (route === 'peer') viaPeer(); else viaBus(route);
   }
-  if (typeof Peer !== 'function') { fail('Couldn’t load — check your internet.'); return; }
-  var p; try { p = new Peer(); } catch (e) { fail('Couldn’t connect.'); return; }
-  var to = setTimeout(function () { fail('Couldn’t reach the TV. Check the code and try again.'); try { p.destroy(); } catch (e) {} }, 12000);
-  p.on('error', function (e) { clearTimeout(to); if (!done) { fail(e && e.type === 'peer-unavailable' ? 'No TV found with code ' + c + '.' : 'Couldn’t connect. Try again.'); try { p.destroy(); } catch (x) {} } });
-  p.on('open', function () {
-    var pc = p.connect('snow-day-' + c.toLowerCase(), { reliable: true });
-    pc.on('open', function () { clearTimeout(to); ok({ send: function (o) { try { pc.send(o); } catch (e) {} } }); });
-    pc.on('data', data);
-    pc.on('close', function () { try { p.destroy(); } catch (e) {} lost(); });
-  });
+  function viaPeer() {
+    if (typeof Peer !== 'function') { next(); return; }
+    var p, gaveUp = false; try { p = new Peer(); } catch (e) { next(); return; }
+    function giveUp() { if (gaveUp) return; gaveUp = true; clearTimeout(to); try { p.destroy(); } catch (e) {} next(); }
+    var to = setTimeout(giveUp, 7000);                                  /* some Wi-Fi blocks the direct link: move on */
+    p.on('error', function () { if (!done) giveUp(); });
+    p.on('open', function () {
+      var pc = p.connect('snow-day-' + c.toLowerCase(), { reliable: true });
+      var l = { send: function (o) { try { pc.send(o); } catch (e) {} }, close: function () { try { p.destroy(); } catch (e) {} } };
+      pc.on('open', function () { if (gaveUp) return; clearTimeout(to); ok(l, 'peer'); });
+      pc.on('data', data);
+      pc.on('close', function () { lost(l); });
+    });
+  }
+  function viaBus(route) {
+    var id = 'p' + nk() + nk(), heard = Date.now(), ping = 0, l, bus;
+    var to = setTimeout(function () { bus.close(); next(); }, 7000);
+    function post(t, d) { bus.post({ to: 'host', from: id, t: t, d: d }); }
+    bus = makeBus(route, c, id, function (m) {
+      heard = Date.now();
+      if (m.t === 'ok' && !l) {
+        clearTimeout(to);
+        l = { send: function (o) { post('d', o); }, close: function () { clearInterval(ping); post('bye'); setTimeout(bus.close, 300); } };
+        ping = setInterval(function () { if (Date.now() - heard > 20000) lost(l); else post('ping'); }, 5000);
+        ok(l, route);
+      } else if (m.t === 'd') data(m.d);
+      else if (m.t === 'gone' && l) lost(l);
+    }, function () { post('hi'); });
+    addEventListener('beforeunload', function () { if (l) post('bye'); });
+  }
+  next();
 }
 function setName(n) {
   n = cleanName(n); if (!n) return; me = n; pjoin.nameErr = '';
