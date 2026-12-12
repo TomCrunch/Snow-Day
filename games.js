@@ -229,7 +229,13 @@ function hgMiss(m, msg) {
   if (g.miss >= HG_MAX) { g.ph = 'melt'; g.msg = 'The snowman melted! New phrase coming…'; setTimer(5, function () { g.turn = other(m, g.turn); hgNew(m); }); return; }
   g.turn = other(m, g.turn); hgTurn(m);
 }
-function hgWin(m, n) { var g = m.g; g.ph = 'won'; g.win = n; g.msg = n + ' solved it!'; setTimer(5, function () { finish(n); }); }
+function hgWin(m, n) {
+  var g = m.g; g.ph = 'won'; g.win = n; g.sc[n]++;
+  var over = g.sc[n] >= 2;   /* best of 3: first to solve 2 phrases */
+  g.msg = over ? n + ' wins the match, ' + g.sc[n] + ' to ' + g.sc[other(m, n)] + '!' : n + ' solved it! ' + n + ' leads ' + g.sc[n] + '–' + g.sc[other(m, n)] + '.';
+  if (!over && g.sc[n] === g.sc[other(m, n)]) g.msg = n + ' solved it! Tied 1–1 — next phrase decides it.';
+  setTimer(5, function () { if (over) finish(n); else { g.turn = other(m, n); hgNew(m); } });
+}
 function snowman(miss, melted) {
   function v(i) { return i >= miss ? '' : ' class="gone"'; }
   return '<svg viewBox="0 0 120 170" class="snowman' + (melted ? ' melted' : '') + '">' +
@@ -254,8 +260,8 @@ function phraseTiles(mask, tag) {
 var HANGMAN = {
   key: 'hang', name: 'Holiday Hangman', short: 'Hangman', icon: '⛄', color: '#7fd7ff',
   how: ['You take turns guessing letters in the same hidden holiday phrase.', 'Right letter? Go again. Wrong letter? Your turn ends and the snowman melts a little.', 'On your turn you can try to solve the whole phrase instead. 20 seconds per turn.'],
-  win: 'Solve the phrase, or reveal its last letter, to win. If the snowman melts completely, a new phrase starts.',
-  init: function (m) { m.g = { turn: rnd([m.a, m.b]) }; hgNew(m); },
+  win: 'Best of 3: first to solve 2 phrases wins. Solve a phrase (or reveal its last letter) to take it. If the snowman melts, nobody scores and a new phrase starts.',
+  init: function (m) { m.g = { turn: rnd([m.a, m.b]), sc: scores(m) }; hgNew(m); },
   act: function (m, n, t, v) {
     var g = m.g; if (g.ph !== 'play' || n !== g.turn) return;
     if (t === 'letter') {
@@ -276,14 +282,15 @@ var HANGMAN = {
     var g = m.g, mask = hgMask(g);
     var keys = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(function (L) { var u = g.used.indexOf(L) >= 0; return '<span class="lk' + (u ? (g.w.indexOf(L) >= 0 ? ' hit' : ' miss') : '') + '">' + L + '</span>'; }).join('');
     return '<div class="hang"><div class="hgl">' + snowman(g.miss, g.ph === 'melt') + '<p class="dim c">Misses: ' + g.miss + ' of ' + HG_MAX + '</p></div><div class="hgr">' +
-      '<p class="qlbl">Phrase ' + g.r + '</p>' + phraseTiles(mask, 'h' + g.r + '-') + '<div class="lks">' + keys + '</div><p class="gmsg" data-k="hm' + esc(g.msg) + '">' + esc(g.msg) + '</p></div></div>';
+      '<p class="qlbl">Phrase ' + g.r + ' · best of 3</p>' + phraseTiles(mask, 'h' + g.r + '-') + '<div class="lks">' + keys + '</div><p class="gmsg" data-k="hm' + esc(g.msg) + '">' + esc(g.msg) + '</p></div></div>';
   },
-  pub: function (m, n) { var g = m.g; return { ph: g.ph, mask: hgMask(g), used: g.used, turn: g.turn, msg: g.msg, miss: g.miss, win: g.win }; },
+  pub: function (m, n) { var g = m.g; return { ph: g.ph, mask: hgMask(g), used: g.used, turn: g.turn, msg: g.msg, miss: g.miss, win: g.win, sc: g.sc }; },
   phone: function (gs, ctx) {
     var mask = '<p class="pmask">' + gs.mask.map(function (c) { return c === '' ? '_' : c === ' ' ? '&nbsp;&nbsp;' : esc(c); }).join(' ') + '</p>';
-    if (gs.ph === 'won') return mask + '<div class="big-msg ' + (gs.win === ctx.me ? 'ok' : '') + '">' + (gs.win === ctx.me ? 'You solved it!' : esc(gs.win) + ' solved it!') + '</div>';
-    if (gs.ph === 'melt') return mask + '<div class="big-msg">The snowman melted!</div><p>New phrase coming…</p>';
-    if (!ctx.role || gs.turn !== ctx.me) return mask + '<p class="dim">' + esc(gs.msg) + '</p><div class="big-msg">' + esc(gs.turn) + '’s turn</div>';
+    var sc = '<p class="dim">Score: ' + esc(ctx.a) + ' ' + gs.sc[ctx.a] + ' · ' + esc(ctx.b) + ' ' + gs.sc[ctx.b] + ' (best of 3)</p>';
+    if (gs.ph === 'won') return mask + '<div class="big-msg ' + (gs.win === ctx.me ? 'ok' : '') + '">' + (gs.win === ctx.me ? 'You solved it!' : esc(gs.win) + ' solved it!') + '</div>' + sc;
+    if (gs.ph === 'melt') return mask + '<div class="big-msg">The snowman melted!</div><p>New phrase coming…</p>' + sc;
+    if (!ctx.role || gs.turn !== ctx.me) return mask + '<p class="dim">' + esc(gs.msg) + '</p><div class="big-msg">' + esc(gs.turn) + '’s turn</div>' + sc;
     var kb = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(function (L) { return '<button class="key"' + (gs.used.indexOf(L) >= 0 ? ' disabled' : '') + ' data-a="ga" data-v="letter:' + L + '">' + L + '</button>'; }).join('');
     return mask + '<div class="big-msg ok pulse">Your turn! <span class="timer" data-timer></span></div><p class="dim">' + esc(gs.msg) + '</p><div class="kbd">' + kb + '</div>' +
       '<form data-t="solve" class="solve"><input id="solv" autocomplete="off" autocapitalize="characters" placeholder="Solve the phrase"><button class="btn alt">Solve</button></form>';
