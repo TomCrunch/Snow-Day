@@ -406,10 +406,10 @@ function hostBus(kind) {
     else if (m.t === 'ping') reply(m.from, 'pong');
     else if (m.t === 'bye') { conns.delete(kind + '|' + m.from); delete byId[m.from]; render(); }
   }, function () { render(); });
-  /* phones ping every 5s; drop any we haven't heard from in 25s */
+  /* phones ping every 5s; drop any we haven't heard from in 60s (a locked screen pauses pings) */
   setInterval(function () {
     var now = Date.now(), ch = false;
-    Object.keys(byId).forEach(function (id) { if (now - byId[id].seen > 25000) { conns.delete(kind + '|' + id); delete byId[id]; ch = true; } });
+    Object.keys(byId).forEach(function (id) { if (now - byId[id].seen > 60000) { conns.delete(kind + '|' + id); delete byId[id]; ch = true; } });
     if (ch) render();
   }, 5000);
 }
@@ -441,8 +441,8 @@ function onData(c, d) {
   if (!d || typeof d !== 'object') return;
   if (typeof d.join === 'string') {
     var n = cleanName(d.join); if (!n) return;
-    var taken = false; conns.forEach(function (x) { if (x !== c && x.name && x.name.toLowerCase() === n.toLowerCase()) taken = true; });
-    if (taken) { c.send({ err: 'Someone already joined as ' + n + '. Pick a different name.' }); return; }
+    /* same name again = usually the same phone coming back (screen lock, reload, Wi-Fi blip): newest connection takes the spot */
+    conns.forEach(function (x) { if (x !== c && x.name && x.name.toLowerCase() === n.toLowerCase()) { x.name = ''; x.send({ err: 'Someone else just joined as ' + n + '. If that wasn’t you, pick a different name.' }); } });
     var ex = null; S.players.forEach(function (p) { if (p.n.toLowerCase() === n.toLowerCase()) ex = p; });
     c.name = ex ? ex.n : n;
     if (!ex && S.view === 'lobby') S.players.push(newP(n));
@@ -497,7 +497,7 @@ function phoneJoin(c) {
     if (done || !live()) { l.close(); return; }
     done = true; link = l; pjoin.err = ''; pjoin.tries = 0;
     try { localStorage.setItem('snowday-route', route); } catch (e) {}
-    if (me) send({ join: me }); renderPhone(true);
+    if (me) send({ join: me }); renderPhone(true); keepAwake();
   }
   function lost(l) {
     if (link !== l) return;
@@ -532,7 +532,7 @@ function phoneJoin(c) {
     });
   }
   function viaBus(route) {
-    var id = 'p' + nk() + nk(), heard = Date.now(), ping = 0, l, bus;
+    var id = 'p' + nk() + nk(), heard = Date.now(), woke = 0, ping = 0, l, bus;
     var to = setTimeout(function () { bus.close(); next(); }, 7000);
     function post(t, d) { bus.post({ to: 'host', from: id, t: t, d: d }); }
     bus = makeBus(route, c, id, function (m) {
@@ -540,7 +540,8 @@ function phoneJoin(c) {
       if (m.t === 'ok' && !l) {
         clearTimeout(to);
         l = { send: function (o) { post('d', o); }, close: function () { clearInterval(ping); post('bye'); setTimeout(bus.close, 300); } };
-        ping = setInterval(function () { if (Date.now() - heard > 20000) lost(l); else post('ping'); }, 5000);
+        ping = setInterval(function () { if (Date.now() - heard > 20000 && Date.now() - woke > 8000) lost(l); else post('ping'); }, 5000);
+        l.poke = function () { woke = Date.now(); post('ping'); };
         ok(l, route);
       } else if (m.t === 'd') data(m.d);
       else if (m.t === 'gone' && l) lost(l);
@@ -549,10 +550,20 @@ function phoneJoin(c) {
   }
   next();
 }
+/* keep the phone screen from locking mid-game (Screen Wake Lock: Chrome on Android, Safari on iOS 16.4+) */
+var wake = null;
+function keepAwake() {
+  try { if (navigator.wakeLock && document.visibilityState === 'visible' && !wake) navigator.wakeLock.request('screen').then(function (w) { wake = w; w.addEventListener('release', function () { wake = null; }); }, function () {}); } catch (e) {}
+}
+document.addEventListener('visibilitychange', function () {
+  if (!isPhone || document.visibilityState !== 'visible') return;
+  keepAwake();
+  if (link) { if (link.poke) link.poke(); if (me) send({ join: me }); }   /* back from a locked screen: say hi and get the current game state */
+});
 function setName(n) {
   n = cleanName(n); if (!n) return; me = n; pjoin.nameErr = '';
   try { localStorage.setItem('snowday-me', n); } catch (e) {}
-  send({ join: n }); renderPhone(true);
+  send({ join: n }); renderPhone(true); keepAwake();
 }
 function phoneSubmit(f) {
   var inp = f.querySelector('input'), val = inp ? inp.value : '';
