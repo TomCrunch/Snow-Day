@@ -148,9 +148,9 @@ function skTally(m) {
 var pad = null, padQ = false;
 var SKETCH = {
   key: 'draw', name: 'Sketch Off', short: 'Sketch', icon: '✏️', color: '#ffb547',
-  how: ['You both get the same holiday prompt.', 'Draw it on your phone. You have 75 seconds. Tap “I’m done” if you finish early.', 'Everyone watching votes for the better drawing on their phones.'],
+  how: ['You both get the same holiday prompt.', 'Draw it on your phone. You have 75 seconds. Tap “I’m done” if you finish early.', 'The drawings show up as “Drawing 1” and “Drawing 2” in random order. Everyone watching votes for the better one without knowing who drew it.'],
   win: 'Most votes wins. If nobody else is here to vote, or the vote ties, the host picks the winner.',
-  init: function (m) { m.g = { prompt: pick('draw', DRAW, 1)[0], ph: 'draw', st: {}, clr: {}, done: {}, votes: {} }; both(m, function (n) { m.g.st[n] = {}; m.g.clr[n] = 0; }); setTimer(75, function () { skVote(m); }); },
+  init: function (m) { m.g = { prompt: pick('draw', DRAW, 1)[0], ph: 'draw', st: {}, clr: {}, done: {}, votes: {}, order: shuffle([m.a, m.b]) }; both(m, function (n) { m.g.st[n] = {}; m.g.clr[n] = 0; }); setTimer(75, function () { skVote(m); }); },
   onDraw: function (m, n, d) {
     var g = m.g; if (g.ph !== 'draw' || !side(m, n)) return;
     if (d.c !== g.clr[n]) { g.clr[n] = d.c; g.st[n] = {}; }
@@ -163,23 +163,27 @@ var SKETCH = {
   act: function (m, n, t, v) {
     var g = m.g;
     if (t === 'done' && g.ph === 'draw' && side(m, n)) { g.done[n] = 1; if (g.done[m.a] && g.done[m.b]) skVote(m); }
-    if (t === 'vote' && g.ph === 'vote' && g.voters.indexOf(n) >= 0 && (v === m.a || v === m.b)) {
-      g.votes[n] = v; if (Object.keys(g.votes).length >= g.voters.length) skTally(m);
+    if (t === 'vote' && g.ph === 'vote' && g.voters.indexOf(n) >= 0 && (v === '0' || v === '1')) {
+      g.votes[n] = g.order[+v]; if (Object.keys(g.votes).length >= g.voters.length) skTally(m);
     }
   },
-  hostAct: function (m, a) { if (a === 'skend') skVote(m); if (a === 'sktally') skTally(m); },
+  hostAct: function (m, a, v) {
+    if (a === 'skend') skVote(m); if (a === 'sktally') skTally(m);
+    if (a === 'skpick' && m.g.ph === 'pick' && (v === '0' || v === '1')) { var g = m.g; g.win = g.order[+v]; g.ph = 'won'; g.picked = true; setTimer(5, function () { finish(g.win); }); }
+  },
   after: function (m) { drawTV(m); },
-  podExtra: function (m, n) { var g = m.g; return g && g.ph === 'draw' && g.done[n] ? '<span class="chk">✔ done</span>' : g && g.count ? '<span class="chk">' + g.count[n] + (g.count[n] === 1 ? ' vote' : ' votes') + '</span>' : ''; },
+  podExtra: function (m, n) { var g = m.g; return g && g.ph === 'draw' && g.done[n] ? '<span class="chk">✔ done</span>' : g && g.ph === 'won' && g.count ? '<span class="chk">' + g.count[n] + (g.count[n] === 1 ? ' vote' : ' votes') + '</span>' : ''; },
   tv: function (m) {
     var g = m.g, msg = '';
     if (g.ph === 'draw') msg = '<div class="row c"><button class="btn alt sm" data-a="skend">Stop drawing now</button></div>';
     if (g.ph === 'vote') msg = '<p class="gmsg">Everyone else: vote on your phones! (' + Object.keys(g.votes).length + ' of ' + g.voters.length + ' voted)</p><div class="row c"><button class="btn alt sm" data-a="sktally">Close voting</button></div>';
-    if (g.ph === 'pick') msg = '<p class="gmsg">' + (g.tie ? 'It’s a tie! ' : '') + 'Host: pick the better drawing with the buttons below.</p>';
-    if (g.ph === 'won') msg = '<p class="gmsg big" data-k="skw">' + esc(g.win) + '’s drawing wins, ' + g.count[g.win] + ' to ' + g.count[other(m, g.win)] + '!</p>';
-    function col(n) { var sd = side(m, n); return '<div class="dcol ' + sd + (g.win === n ? ' won' : '') + '"><h3>' + esc(n) + '</h3><div class="cvbox"><canvas data-cv="' + sd + '"></canvas></div></div>'; }
-    return '<p class="prompt" data-k="pr">Draw: <b>' + esc(g.prompt) + '</b></p><div class="dduo">' + col(m.a) + col(m.b) + '</div>' + msg;
+    if (g.ph === 'pick') msg = '<p class="gmsg">' + (g.tie ? 'It’s a tie! ' : '') + 'Host: which drawing wins?</p><div class="row c"><button class="btn" data-a="skpick" data-v="0">Drawing 1</button><button class="btn" data-a="skpick" data-v="1">Drawing 2</button></div>';
+    if (g.ph === 'won') msg = '<p class="gmsg big" data-k="skw">' + esc(g.win) + '’s drawing wins' + (g.picked || !g.count ? '!' : ', ' + g.count[g.win] + ' to ' + g.count[other(m, g.win)] + '!') + '</p>';
+    /* names stay hidden (and sides are shuffled) until the winner is decided, so nobody votes for a person */
+    function col(n, i) { var sd = side(m, n), show = g.ph === 'won'; return '<div class="dcol ' + (show ? sd : 'anon') + (g.win === n ? ' won' : '') + '"><h3' + (show ? ' data-k="nm' + sd + '"' : '') + '>' + (show ? esc(n) : 'Drawing ' + (i + 1)) + '</h3><div class="cvbox"><canvas data-cv="' + sd + '"></canvas></div></div>'; }
+    return '<p class="prompt" data-k="pr">Draw: <b>' + esc(g.prompt) + '</b></p><div class="dduo">' + col(g.order[0], 0) + col(g.order[1], 1) + '</div>' + msg;
   },
-  pub: function (m, n) { var g = m.g; return { ph: g.ph, prompt: g.prompt, done: !!g.done[n], voter: !!(g.voters && g.voters.indexOf(n) >= 0), voted: g.votes[n] || '', win: g.win || '' }; },
+  pub: function (m, n) { var g = m.g; return { ph: g.ph, prompt: g.prompt, done: !!g.done[n], voter: !!(g.voters && g.voters.indexOf(n) >= 0), voted: g.votes[n] ? g.order.indexOf(g.votes[n]) : -1, win: g.ph === 'won' ? g.win : '' }; },
   phone: function (gs, ctx) {
     if (ctx.role) {
       if (gs.ph === 'draw' && !gs.done) return '<p>Draw: <b class="peek">' + esc(gs.prompt) + '</b> <span class="timer" data-timer></span></p><div class="cvbox pad"><canvas id="pad"></canvas></div><div class="row"><button class="btn alt" data-a="pclr">Clear</button><button class="btn" data-a="ga" data-v="done:1">I’m done</button></div>';
@@ -188,8 +192,8 @@ var SKETCH = {
       return '<div class="big-msg">Pencils down!</div><p>' + (gs.ph === 'vote' ? 'The votes are coming in…' : 'The host is picking the winner.') + '</p>';
     }
     if (gs.ph === 'draw') return '<div class="big-msg">They’re drawing:</div><p class="peek">' + esc(gs.prompt) + '</p><p class="dim">Get ready to vote!</p>';
-    if (gs.ph === 'vote' && gs.voter) return '<div class="big-msg">Which drawing is better?</div><p class="dim">Look at the TV, then vote.</p><div class="pbtns">' +
-      [ctx.a, ctx.b].map(function (n) { return '<button class="btn ' + (gs.voted === n ? '' : 'alt') + ' big" data-a="ga" data-v="vote:' + esc(n) + '">' + (gs.voted === n ? '✔ ' : '') + esc(n) + '</button>'; }).join('') + '</div>';
+    if (gs.ph === 'vote' && gs.voter) return '<div class="big-msg">Which drawing is better?</div><p class="dim">Look at the TV, then vote. Names are revealed after.</p><div class="pbtns">' +
+      [0, 1].map(function (i) { return '<button class="btn ' + (gs.voted === i ? '' : 'alt') + ' big" data-a="ga" data-v="vote:' + i + '">' + (gs.voted === i ? '✔ ' : '') + 'Drawing ' + (i + 1) + '</button>'; }).join('') + '</div>';
     return '<div class="big-msg">' + (gs.win ? esc(gs.win) + ' wins the vote!' : 'Watch the TV') + '</div>';
   },
   phoneAct: function (a) { if (a === 'pclr' && pad) { pad.clr++; pad.local = []; pad.pts = null; padRedraw(); padFlush(); } },
@@ -397,14 +401,15 @@ var WORDLE = {
 };
 
 /* ---------------- The Estimator ---------------- */
-function esAsk(m) { var g = m.g; g.ph = 'ask'; g.ans = {}; g.pt = []; setTimer(30, function () { esReveal(m); }); }
+var ES_SHOW = 20, ES_GUESS = 40; /* seconds the number-line result stays up / seconds to guess */
+function esAsk(m) { var g = m.g; g.ph = 'ask'; g.ans = {}; g.pt = []; setTimer(ES_GUESS, function () { esReveal(m); }); }
 function esReveal(m) {
   var g = m.g; if (g.ph !== 'ask') return; clearTimer();
   var q = g.qs[g.i], d = {}; both(m, function (n) { d[n] = g.ans[n] == null ? Infinity : Math.abs(g.ans[n] - q.a); });
   g.tie = d[m.a] === d[m.b] && isFinite(d[m.a]);
   g.pt = d[m.a] < d[m.b] ? [m.a] : d[m.b] < d[m.a] ? [m.b] : [];
   g.pt.forEach(function (n) { g.sc[n]++; });
-  g.ph = 'reveal'; setTimer(8, function () { esNext(m); });
+  g.ph = 'reveal'; setTimer(ES_SHOW, function () { esNext(m); });
 }
 function esNext(m) {
   var g = m.g, A = g.sc[m.a], B = g.sc[m.b];
@@ -413,13 +418,14 @@ function esNext(m) {
 }
 var ESTIMATOR = {
   key: 'est', name: 'The Estimator', short: 'Estimate', icon: '📏', color: '#ffe066',
-  how: ['You get a question about how long, tall, heavy or big something is.', 'You both type your best guess on your phone. 30 seconds.', 'Closest guess gets a point. A tie scores nothing for either of you.'],
+  how: ['You get a question about how long, tall, heavy or big something is.', 'You both type your best guess on your phone. You have 40 seconds.', 'Closest guess gets a point. A tie scores nothing for either of you.'],
   win: 'First to 2 points wins.',
   init: function (m) { m.g = { qs: pick('est', EST, 8), i: 0, sc: scores(m), ans: {}, pt: [] }; esAsk(m); },
   act: function (m, n, t, v) {
     var g = m.g; v = +v; if (t !== 'est' || g.ph !== 'ask' || !side(m, n) || g.ans[n] != null || !isFinite(v)) return;
     g.ans[n] = v; if (g.ans[m.a] != null && g.ans[m.b] != null) esReveal(m);
   },
+  hostAct: function (m, a) { if (a === 'esnext' && m.g.ph === 'reveal') { clearTimer(); esNext(m); } },
   podExtra: function (m, n) { var g = m.g; return g && g.ph === 'ask' ? (g.ans[n] != null ? '<span class="chk">✔ locked in</span>' : '<span class="chk dim">thinking…</span>') : ''; },
   tv: function (m) {
     var g = m.g, q = g.qs[g.i], h = '<p class="qlbl" data-k="eq' + g.i + '">Question ' + (g.i + 1) + ' · first to 2</p><h2 class="q" data-k="eqq' + g.i + '">' + esc(q.q) + '</h2><p class="unit">Answer in <b>' + esc(q.u) + '</b></p>';
@@ -434,7 +440,7 @@ var ESTIMATOR = {
       marks += '<div class="mk ' + side(m, n) + (g.pt.indexOf(n) >= 0 ? ' pt' : '') + '" data-k="e' + side(m, n) + g.i + '" style="--x:' + x(v) + '%"><b>' + fmt(v) + '</b><small>' + esc(n) + ' · off by ' + fmt(Math.abs(v - q.a)) + '</small></div>';
     });
     var who = g.pt.length ? esc(g.pt[0]) + ' was closer! +1' : g.tie ? 'A tie — no point for either player.' : 'Nobody answered.';
-    return h + '<div class="nline">' + marks + '</div><p class="gmsg big" data-k="ew' + g.i + '">' + who + '</p>';
+    return h + '<div class="nline">' + marks + '</div><p class="gmsg big" data-k="ew' + g.i + '">' + who + '</p><div class="row c"><button class="btn alt sm" data-a="esnext" data-auto>Next question</button></div>';
   },
   pub: function (m, n) { var g = m.g, q = g.qs[g.i], rev = g.ph === 'reveal'; return { ph: g.ph, i: g.i, q: q.q, u: q.u, mine: g.ans[n] == null ? null : g.ans[n], a: rev ? q.a : null, pt: rev ? g.pt : [], sc: g.sc }; },
   phone: function (gs, ctx) {
