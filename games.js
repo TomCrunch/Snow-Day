@@ -401,7 +401,7 @@ var WORDLE = {
 };
 
 /* ---------------- The Estimator ---------------- */
-var ES_SHOW = 20, ES_GUESS = 40; /* seconds the number-line result stays up / seconds to guess */
+var ES_SHOW = 15, ES_GUESS = 40; /* seconds the number-line result stays up / seconds to guess */
 function esAsk(m) { var g = m.g; g.ph = 'ask'; g.ans = {}; g.pt = []; setTimer(ES_GUESS, function () { esReveal(m); }); }
 function esReveal(m) {
   var g = m.g; if (g.ph !== 'ask') return; clearTimer();
