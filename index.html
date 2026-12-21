@@ -39,9 +39,24 @@ body.phone .logo small{display:none}
   .geomiss{font-size:6em;display:grid;place-items:center;height:100%}
   .geoq .q{font-size:1.5em;margin:0 0 .6em}
   .opts.one{grid-template-columns:1fr}
+  .pritem{display:flex;align-items:center;gap:.8em;margin:.4em 0 1em}
+  .prico{font-size:5em;line-height:1;filter:drop-shadow(0 .1em .3em #0008)}
+  .pritem .q{margin:0}
+  .prrow{display:grid;grid-template-columns:1fr auto 1fr;gap:1.2em;align-items:center;margin:1em 0}
+  .prbid,.prprice{background:var(--card);border:3px solid var(--line);border-radius:1em;padding:.7em 1em;text-align:center;display:flex;flex-direction:column;animation:pop .6s ease-out both}
+  .prbid b,.prprice b{font:700 2.4em Fredoka,Nunito,system-ui,sans-serif}
+  .prbid small,.prprice small{font-weight:800;opacity:.85}
+  .prbid em{font-style:normal;font-weight:800;opacity:.9}
+  .prbid.a{color:var(--a)}.prbid.b{color:var(--b)}
+  .prbid.win{border-color:var(--gold);box-shadow:0 0 1.2em #ffd16677}
+  .prbid.over b{text-decoration:line-through;opacity:.6}
+  .prprice{border-color:var(--gold);color:var(--gold);padding:1em 2em;animation-delay:.5s}
+  .prprice b{font-size:3.4em}
+  body.phone form[data-t=bid]{display:flex;align-items:center;gap:.4em}
+  body.phone form[data-t=bid] .unit{font-size:1.6em;font-weight:800}
 </style>
 </head><body>
 <header><span class="logo">❄ Snow Day<small>A Crunch Games Original</small></span><span class="chip" id="net">Starting…</span></header>
 <main id="app"></main>
-<script>document.write('<script src="data.js?'+V+'"><\/script><script src="geo1.js?v1"><\/script><script src="geo2.js?v1"><\/script><script src="geo3.js?v1"><\/script><script src="geo4.js?v1"><\/script><script src="games.js?'+V+'"><\/script><script src="app.js?'+V+'"><\/script>')</script>
+<script>document.write('<script src="data.js?'+V+'"><\/script><script src="geo1.js?v1"><\/script><script src="geo2.js?v1"><\/script><script src="geo3.js?v1"><\/script><script src="games.js?'+V+'"><\/script><script src="app.js?'+V+'"><\/script>')</script>
 </body></html>
