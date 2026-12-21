@@ -1,4 +1,4 @@
-/* Snow Day — the seven head-to-head games.
+/* Snow Day — the eight head-to-head games.
    Each game: init(m) · act(m,name,type,value) · tv(m) → html · pub(m,viewer) → phone state · phone(gs,ctx) → html
    Optional: tick(m) every second · podExtra(m,name) · after(m) / phoneAfter(st) for canvases · onDraw · phoneAct */
 'use strict';
@@ -20,7 +20,11 @@ addEventListener('resize', function () { clearTimeout(fitTV.t); fitTV.t = setTim
 /* ---------------- Live general trivia: Open Trivia Database (opentdb.com, CC BY-SA 4.0) ----------------
    The TV keeps a pool of easy/medium questions topped up in the background. A session token stops
    repeats across game nights. If the internet is down, General Trivia uses the built-in TRIVIA list. */
-var OTDB = { pool: [], token: '', busy: false };
+var OTDB = { pool: [], token: '', busy: false, ci: Math.floor(Math.random() * 15) };
+/* party-friendly categories only: General Knowledge, Geography, History, Animals, Science & Nature, Sports, Film, Music, Television, Art, Mythology, Books
+   (no Computers, Gadgets, Video Games, Anime, Comics, Board Games or Math) */
+var OTDB_CATS = [9, 22, 23, 27, 17, 21, 11, 12, 14, 25, 20, 10, 9, 23, 22];
+var OTDB_SKIP = /comput|software|program|\bcpu\b|\bgpu\b|\bram\b|linux|windows|microsoft|\bapple inc|intel|\bamd\b|nvidia|internet|website|html|java|python|\bcode\b|byte|\bbit\b|processor|video game|playstation|xbox|nintendo|pok[eé]mon|anime|manga|smartphone|android|\biphone|binary|algorithm|operating system|\bapi\b|\burl\b|e-?mail|server|\bos\b/i;
 try { OTDB.token = localStorage.getItem('snowday-otdb') || ''; } catch (e) {}
 function otdbDec(s) { try { return decodeURIComponent(s); } catch (e) { return s; } }
 function otdbFill() {
@@ -32,24 +36,34 @@ function otdbFill() {
       .then(function (d) { OTDB.token = d.token || ''; try { localStorage.setItem('snowday-otdb', OTDB.token); } catch (e) {} });
   }
   (OTDB.token ? Promise.resolve() : getToken()).then(function () {
-    return fetch('https://opentdb.com/api.php?amount=50&type=multiple&encode=url3986' + (OTDB.token ? '&token=' + OTDB.token : ''));
+    var cat = OTDB_CATS[OTDB.ci++ % OTDB_CATS.length];
+    return fetch('https://opentdb.com/api.php?amount=12&type=multiple&encode=url3986&category=' + cat + (OTDB.token ? '&token=' + OTDB.token : ''));
   }).then(function (r) { return r.json(); }).then(function (d) {
     if (d.response_code === 0) {
       d.results.forEach(function (q) {
         if (otdbDec(q.difficulty) === 'hard') return;
-        OTDB.pool.push([otdbDec(q.question), otdbDec(q.correct_answer)].concat(q.incorrect_answers.map(otdbDec)));
+        var row = [otdbDec(q.question), otdbDec(q.correct_answer)].concat(q.incorrect_answers.map(otdbDec));
+        if (OTDB_SKIP.test(row.join(' '))) return;
+        OTDB.pool.splice(Math.floor(Math.random() * (OTDB.pool.length + 1)), 0, row);   /* mix categories together */
       });
       done(OTDB.pool.length < 40 ? 6000 : 0);
-    } else if (d.response_code === 3 || d.response_code === 4) { OTDB.token = ''; done(6000); }   /* token expired or used up */
+    } else if (d.response_code === 1) done(6000);                                                /* category used up: next one */
+    else if (d.response_code === 3 || d.response_code === 4) { OTDB.token = ''; done(6000); }   /* token expired or used up */
     else done(6000);                                                                             /* rate limited: try again */
   }).catch(function () { done(60000); });
 }
 setTimeout(otdbFill, 2000);
 
 /* ---------------- Trivia (general + holiday movies) ---------------- */
-function mkQ(r) { var o = shuffle(r.slice(1)); return { q: r[0], o: o, c: o.indexOf(r[1]) }; }
+function mkQ(r) { if (!Array.isArray(r)) return r; var o = shuffle(r.slice(1)); return { q: r[0], o: o, c: o.indexOf(r[1]) }; }
 function triviaGame(o) {
-  function more(n) { if (o.live && OTDB.pool.length >= n) { var q = OTDB.pool.splice(0, n); otdbFill(); return q; } return pick(o.key, o.bank, n); }
+  function more(n) {
+    if (o.gen) return o.gen(n);
+    if (!o.live) return pick(o.key, o.bank, n);
+    /* about half from the live pool, half from our own hand-picked list */
+    var nl = Math.min(OTDB.pool.length, Math.ceil(n / 2)), out = OTDB.pool.splice(0, nl).concat(pick(o.key, o.bank, n - nl));
+    otdbFill(); return shuffle(out);
+  }
   function ask(m) { var g = m.g; g.ph = 'ask'; g.ans = {}; g.t0 = Date.now(); setTimer(20, function () { reveal(m); }); }
   function reveal(m) {
     var g = m.g; if (g.ph !== 'ask') return; clearTimer();
@@ -70,8 +84,8 @@ function triviaGame(o) {
   }
   return {
     key: o.key, name: o.name, short: o.short, icon: o.icon, color: o.color,
-    how: ['Five questions. You both answer on your phones.', 'You get 20 seconds per question.', 'Tied after five? Question 6 is a speed round: first right answer wins, and a wrong answer locks you out.'],
-    win: 'Most correct answers out of 5 wins. A tie goes to the speed question.',
+    how: o.how || ['Five questions. You both answer on your phones.', 'You get 20 seconds per question.', 'Tied after five? Question 6 is a speed round: first right answer wins, and a wrong answer locks you out.'],
+    win: o.win || 'Most correct answers out of 5 wins. A tie goes to the speed question.',
     init: function (m) { m.g = { qs: more(10).map(mkQ), i: 0, sc: scores(m), ans: {}, tb: false, tbWin: null }; ask(m); },
     act: function (m, n, t, v) {
       var g = m.g; v = +v;
@@ -94,11 +108,12 @@ function triviaGame(o) {
       }).join('');
       var msg = !rev ? 'Answer on your phones!' : g.tb ? (g.tbWin ? '⚡ ' + esc(g.tbWin) + ' got it first!' : 'Nobody got it — another speed question!') : '';
       return '<p class="qlbl' + (g.tb ? ' tb' : '') + '" data-k="ql' + g.i + '">' + (g.tb ? '⚡ Tiebreaker — SPEED ROUND! First right answer wins' : 'Question ' + (g.i + 1) + ' of 5') + '</p>' +
-        '<h2 class="q" data-k="q' + g.i + '">' + esc(q.q) + '</h2><div class="opts">' + opts + '</div><p class="gmsg">' + msg + '</p>';
+        (q.map ? '<div class="geoq"><div class="geobox" data-k="gm' + g.i + '">' + geoSVG(q.map) + '</div><div><h2 class="q" data-k="q' + g.i + '">' + esc(q.q) + '</h2><div class="opts one">' + opts + '</div></div></div><p class="gmsg">' + msg + '</p>' :
+        '<h2 class="q" data-k="q' + g.i + '">' + esc(q.q) + '</h2><div class="opts">' + opts + '</div><p class="gmsg">' + msg + '</p>');
     },
     pub: function (m, n) {
       var g = m.g, q = g.qs[g.i], rev = g.ph === 'reveal';
-      return { ph: g.ph, i: g.i, tb: g.tb, q: q.q, o: q.o, c: rev ? q.c : -1, mine: g.ans[n] ? g.ans[n].v : null, sc: g.sc, tbWin: g.tbWin };
+      return { ph: g.ph, i: g.i, tb: g.tb, q: q.q + (q.map ? ' 👀 Look at the map on the TV.' : ''), o: q.o, c: rev ? q.c : -1, mine: g.ans[n] ? g.ans[n].v : null, sc: g.sc, tbWin: g.tbWin };
     },
     phone: function (gs, ctx) {
       var rev = gs.ph === 'reveal';
@@ -473,10 +488,103 @@ var ESTIMATOR = {
   }
 };
 
+/* ---------------- Where in the World? (geography) ---------------- */
+var GEO_C = {   /* country targets by region (name as in the map data → name shown) */
+  eu: 'France,Germany,Italy,Spain,Portugal,United Kingdom,Ireland,Norway,Sweden,Finland,Iceland,Poland,Greece,Ukraine,Switzerland,Austria,Netherlands,Denmark,Czechia,Hungary,Romania,Belgium,Croatia,Bulgaria,Russia',
+  as: 'China,India,Japan,Mongolia,Thailand,Vietnam,Indonesia,Philippines,South Korea,North Korea,Pakistan,Kazakhstan,Malaysia,Sri Lanka,Nepal,Myanmar,Bangladesh,Cambodia,Taiwan',
+  me: 'Saudi Arabia,Iran,Iraq,Israel,Turkey,Syria,Afghanistan,Yemen,Oman,Jordan,United Arab Emirates',
+  af: 'Egypt,South Africa,Nigeria,Kenya,Ethiopia,Madagascar,Morocco,Algeria,Libya,Somalia,Dem. Rep. Congo,Tanzania,Ghana,Sudan,Angola,Namibia,Mali,Chad',
+  na: 'United States of America,Canada,Mexico,Cuba,Greenland,Panama,Guatemala,Costa Rica,Nicaragua,Honduras,Jamaica,Haiti',
+  sa: 'Brazil,Argentina,Chile,Peru,Colombia,Venezuela,Bolivia,Ecuador,Uruguay,Paraguay',
+  oc: 'Australia,New Zealand,Papua New Guinea'
+};
+var GEO_SHOW = { 'United States of America': 'United States', 'Dem. Rep. Congo': 'DR Congo', 'United Arab Emirates': 'UAE' };
+var GEO_S = {   /* US states by region */
+  ne: 'Maine,New Hampshire,Vermont,Massachusetts,Connecticut,New York,New Jersey,Pennsylvania,Maryland,Delaware',
+  mw: 'Ohio,Michigan,Indiana,Illinois,Wisconsin,Minnesota,Iowa,Missouri,North Dakota,South Dakota,Nebraska,Kansas',
+  so: 'Virginia,West Virginia,Kentucky,Tennessee,North Carolina,South Carolina,Georgia,Florida,Alabama,Mississippi,Louisiana,Arkansas,Oklahoma,Texas',
+  we: 'Montana,Wyoming,Colorado,New Mexico,Arizona,Utah,Idaho,Nevada,California,Oregon,Washington,Alaska,Hawaii'
+};
+var GEO_NEXT = { eu: 'me', me: 'as', as: 'me', af: 'me', na: 'sa', sa: 'na', oc: 'as', ne: 'mw', mw: 'so', so: 'we', we: 'mw' };
+var GEO_Q = [];
+(function () {
+  function add(t, groups) { Object.keys(groups).forEach(function (r) { groups[r].split(',').forEach(function (n) { GEO_Q.push({ q: t + n, t: t, id: n, r: r }); }); }); }
+  add('c', GEO_C); add('s', GEO_S);
+})();
+function geoName(t, id) { return t === 'c' ? GEO_SHOW[id] || id : id; }
+function geoGen(n) {
+  /* about 2 in 3 questions are countries, the rest US states */
+  var cs = GEO_Q.filter(function (x) { return x.t === 'c'; }), ss = GEO_Q.filter(function (x) { return x.t === 's'; });
+  var nc = 0; for (var i = 0; i < n; i++) if (Math.random() < .65) nc++;
+  var qs = shuffle(pick('geoc', cs, nc).concat(pick('geos', ss, n - nc)));
+  return qs.map(function (x) {
+    var src = x.t === 'c' ? GEO_C : GEO_S;
+    var same = src[x.r].split(',').filter(function (n) { return n !== x.id; });
+    var wrong = shuffle(same).slice(0, 3);
+    if (wrong.length < 3) wrong = wrong.concat(shuffle(src[GEO_NEXT[x.r]].split(',')).slice(0, 3 - wrong.length));
+    var o = shuffle([x.id].concat(wrong)).map(function (n) { return geoName(x.t, n); });
+    return { q: x.t === 'c' ? 'Which country is highlighted?' : 'Which US state is highlighted?', o: o, c: o.indexOf(geoName(x.t, x.id)), map: { t: x.t, id: x.id } };
+  });
+}
+/* decode the delta-packed outlines once, with a bounding box per ring */
+var GEOD = null;
+function geoData() {
+  if (GEOD || typeof GEO === 'undefined') return GEOD;
+  GEOD = { c: {}, s: {} };
+  ['c', 's'].forEach(function (t) {
+    var Q = t === 'c' ? 20 : 40;
+    Object.keys(GEO[t]).forEach(function (n) {
+      GEOD[t][n] = GEO[t][n].map(function (r) {
+        var x = 0, y = 0, pts = [], b = [1e9, 1e9, -1e9, -1e9];
+        for (var i = 0; i < r.length; i += 2) { x += r[i]; y += r[i + 1]; var X = x / Q, Y = y / Q; pts.push(X, Y); if (X < b[0]) b[0] = X; if (Y < b[1]) b[1] = Y; if (X > b[2]) b[2] = X; if (Y > b[3]) b[3] = Y; }
+        return { p: pts, b: b, cx: (b[0] + b[2]) / 2 };
+      });
+    });
+  });
+  return GEOD;
+}
+function geoSVG(map) {
+  var D = geoData(); if (!D || !D[map.t][map.id]) return '<div class="geomiss">🗺️</div>';
+  var tr = D[map.t][map.id];
+  /* centre on the target's biggest piece, then fit the whole target (pieces far away, like Alaska's islands, are ignored) */
+  var big = tr.slice().sort(function (a, b) { return (b.b[2] - b.b[0]) * (b.b[3] - b.b[1]) - (a.b[2] - a.b[0]) * (a.b[3] - a.b[1]); })[0];
+  var lon0 = big.cx, lat0 = (big.b[1] + big.b[3]) / 2;
+  function sh(r) { return Math.round((r.cx - lon0) / 360) * 360; }   /* keep each ring on the near side of the date line */
+  var bb = [1e9, 1e9, -1e9, -1e9];
+  tr.forEach(function (r) { var s = sh(r); if (Math.abs(r.cx - s - lon0) > 40 || Math.abs((r.b[1] + r.b[3]) / 2 - lat0) > 30) return; bb = [Math.min(bb[0], r.b[0] - s), Math.min(bb[1], r.b[1]), Math.max(bb[2], r.b[2] - s), Math.max(bb[3], r.b[3])]; });
+  lat0 = (bb[1] + bb[3]) / 2;
+  var k = Math.cos(Math.max(-70, Math.min(70, lat0)) * Math.PI / 180);
+  var w = (bb[2] - bb[0]) * k, h = bb[3] - bb[1], cxp = ((bb[0] + bb[2]) / 2 - lon0) * k, cyp = -lat0;
+  var minSpan = map.t === 'c' ? 20 : 9, A = 1.6;                    /* view is 16:10; small places still show their neighbours */
+  var vh = Math.max(h * 2.8, w * 2.8 / A, minSpan), vw = vh * A;
+  var x0 = cxp - vw / 2, y0 = cyp - vh / 2;
+  var sc = 1000 / vw;
+  function path(r) {
+    var s = sh(r), d = '', p = r.p;
+    for (var i = 0; i < p.length; i += 2) d += (i ? 'L' : 'M') + (((p[i] - s - lon0) * k - x0) * sc).toFixed(1) + ' ' + ((-p[i + 1] - y0) * sc).toFixed(1);
+    return d + 'Z';
+  }
+  function vis(r) { var s = sh(r), L = (r.b[0] - s - lon0) * k, R = (r.b[2] - s - lon0) * k; return R > x0 && L < x0 + vw && -r.b[1] > y0 && -r.b[3] < y0 + vh; }
+  var land = '', hi = '';
+  ['c', 's'].forEach(function (t) {
+    if (t === 's' && map.t !== 's') return;
+    Object.keys(D[t]).forEach(function (n) {
+      if (t === 'c' && map.t === 's' && n === 'United States of America') return;   /* states replace the US outline */
+      var isT = t === map.t && n === map.id;
+      D[t][n].forEach(function (r) { if (!vis(r)) return; if (isT) hi += path(r); else land += path(r); });
+    });
+  });
+  return '<svg class="geomap" viewBox="0 0 1000 625" preserveAspectRatio="xMidYMid slice"><rect width="1000" height="625" class="sea"/>' +
+    '<path class="land" d="' + land + '"/><path class="tgt" d="' + hi + '"/></svg>';
+}
+
 /* ---------------- the wheel ---------------- */
 var GAMES = [
   triviaGame({ key: 'trivia', name: 'General Trivia', short: 'Trivia', icon: '❓', color: '#ff5d73', bank: TRIVIA, live: true }),
   triviaGame({ key: 'movies', name: 'Holiday Movie Trivia', short: 'Movies', icon: '🎬', color: '#f7a8ff', bank: MOVIES }),
-  SKETCH, HANGMAN, FLIPG, WORDLE, ESTIMATOR
+  SKETCH, HANGMAN, FLIPG, WORDLE, ESTIMATOR,
+  triviaGame({ key: 'geo', name: 'Where in the World?', short: 'Maps', icon: '🌍', color: '#4dd4b0', gen: geoGen,
+    how: ['A country or US state lights up on a map on the TV.', 'Pick its name on your phone. Five maps, 20 seconds each.', 'Tied after five? Map 6 is a speed round: first right answer wins, and a wrong answer locks you out.'],
+    win: 'Most correct out of 5 wins. A tie goes to the speed round.' })
 ];
 var GAME = {}; GAMES.forEach(function (g) { GAME[g.key] = g; });
