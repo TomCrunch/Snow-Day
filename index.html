@@ -54,6 +54,12 @@ body.phone .logo small{display:none}
   .prprice b{font-size:3.4em}
   body.phone form[data-t=bid]{display:flex;align-items:center;gap:.4em}
   body.phone form[data-t=bid] .unit{font-size:1.6em;font-weight:800}
+  .rcol:has(.c2),.rcol:has(.c3){width:auto;min-width:14em}
+  .sec:not(.c2):not(.c3) .mc{width:13em}
+  .sec.c2 .mcs,.sec.c3 .mcs{display:grid;column-gap:.5em}
+  .sec.c2 .mcs{grid-template-columns:repeat(2,12em)}
+  .sec.c3 .mcs{grid-template-columns:repeat(3,11em)}
+  .rcol.past{width:10em;opacity:.8}
 </style>
 </head><body>
 <header><span class="logo">❄ Snow Day<small>A Crunch Games Original</small></span><span class="chip" id="net">Starting…</span></header>
