@@ -7,7 +7,7 @@ function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function
 function shuffle(a) { a = a.slice(); for (var i = a.length - 1; i > 0; i--) { var j = Math.random() * (i + 1) | 0, t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
 function rnd(a) { return a[Math.random() * a.length | 0]; }
 function nk() { return Math.random().toString(36).slice(2, 8); }
-function cleanName(n) { return String(n || '').replace(/\s+/g, ' ').trim().slice(0, 14); }
+function cleanName(n) { return String(n || '').replace(/\s+/g, ' ').trim().slice(0, 18); }
 function norm(s) { return String(s || '').toUpperCase().replace(/[^A-Z]/g, ''); }
 var LOCAL = /[?&]local=1/.test(location.search);
 
@@ -26,7 +26,9 @@ function pick(tag, list, n) {
 }
 
 /* ================= state ================= */
-var S = { view: 'lobby', players: [], rounds: [], m: null, champ: null, lastGames: [], outCount: 0, wheelRot: 0, timer: null, count: 0 };
+var S = { view: 'lobby', players: [], rounds: [], m: null, champ: null, lastGames: [], outCount: 0, wheelRot: 0, timer: null, count: 0,
+  cfg: { elim: 2, quick: false, teams: false }, seen: {} };   /* cfg = the host's toggles in the lobby */
+function LIVES() { return S.cfg.elim === 1 ? 1 : 2; }
 var code = '', isPhone = false;
 function P(n) { for (var i = 0; i < S.players.length; i++) if (S.players[i].n === n) return S.players[i]; return null; }
 function newP(n) { return { n: n, losses: 0, byes: 0, wins: 0, out: false, outAt: 0 }; }
@@ -81,7 +83,9 @@ function newRound() {
   var W = act.filter(function (p) { return p.losses === 0; }), L = act.filter(function (p) { return p.losses === 1; });
   if (act.length <= 1) { S.champ = act[0] ? act[0].n : null; S.view = 'champion'; return false; }
   var r = { n: S.rounds.length + 1, ms: [] };
-  if (W.length === 1 && L.length === 1) r.ms.push(mkMatch(W[0].n, L[0].n, 'F'));
+  if (LIVES() === 1) {   /* single elimination: one bracket, last two play the final */
+    if (act.length === 2) r.ms.push(mkMatch(act[0].n, act[1].n, 'F')); else pairUp(act, 'W', r);
+  } else if (W.length === 1 && L.length === 1) r.ms.push(mkMatch(W[0].n, L[0].n, 'F'));
   else if (W.length === 0 && L.length === 2) r.ms.push(mkMatch(L[0].n, L[1].n, 'F2'));
   else { pairUp(W, 'W', r); pairUp(L, 'L', r); }
   S.rounds.push(r);
@@ -89,19 +93,20 @@ function newRound() {
 }
 function curRound() { return S.rounds[S.rounds.length - 1]; }
 function pending() { var r = curRound(); if (!r) return null; for (var i = 0; i < r.ms.length; i++) if (!r.ms[i].winner) return r.ms[i]; return null; }
-function brName(br) { return { W: 'Winners bracket', L: 'Last Chance bracket', F: 'Grand Final', F2: 'Grand Final — Rematch!' }[br]; }
+function brName(br) { if (LIVES() === 1 && br === 'W') return 'Knockout round'; return { W: 'Winners bracket', L: 'Last Chance bracket', F: 'Grand Final', F2: 'Grand Final — Rematch!' }[br]; }
 function stakes(m) {
+  if (LIVES() === 1) return m.br === 'F' ? 'Winner takes the title' : 'Loser is out of the tournament';
   if (m.br === 'W') return 'Loser drops to the Last Chance bracket';
   if (m.br === 'L') return 'Loser is out of the tournament';
   if (m.br === 'F') return P(m.a).losses === 0 ? m.b + ' must win twice to take the title' : 'Winner takes the title';
   return 'Winner takes it all';
 }
-function lives(n) { var p = P(n); var l = p ? Math.max(0, 2 - p.losses) : 0; return '<span class="lives" title="' + l + ' lives">' + (l > 0 ? '❄' : '<i>❄</i>') + (l > 1 ? '❄' : '<i>❄</i>') + '</span>'; }
+function lives(n) { var p = P(n), mx = LIVES(); var l = p ? Math.max(0, mx - p.losses) : 0; return '<span class="lives" title="' + l + ' lives">' + (l > 0 ? '❄' : '<i>❄</i>') + (mx > 1 ? (l > 1 ? '❄' : '<i>❄</i>') : '') + '</span>'; }
 
 function startTournament() {
   if (S.players.length < 2) return;
   S.players.forEach(function (p) { p.losses = 0; p.byes = 0; p.wins = 0; p.out = false; p.outAt = 0; });
-  S.rounds = []; S.m = null; S.champ = null; S.outCount = 0; S.lastGames = [];
+  S.rounds = []; S.m = null; S.champ = null; S.outCount = 0; S.lastGames = []; S.seen = {};
   newRound(); S.view = 'bracket'; render();
 }
 function playNext() {
@@ -114,7 +119,7 @@ function finish(w) {
   clearTimer();
   var l = other(m, w), L = P(l);
   m.winner = w; m.loser = l;
-  L.losses++; if (L.losses >= 2) { L.out = true; L.outAt = ++S.outCount; }
+  L.losses++; if (L.losses >= LIVES()) { L.out = true; L.outAt = ++S.outCount; }
   P(w).wins++;
   S.view = 'result'; render();
 }
@@ -138,7 +143,12 @@ function spin() {
   setTimeout(function () {
     var r = $('#wres'); if (r && S.view === 'wheel') { r.innerHTML = '<span style="--gc:' + g.color + '">' + g.icon + ' ' + esc(g.name) + '!</span>'; r.classList.add('show'); }
   }, 5300);
-  setTimeout(function () { if (S.view === 'wheel' && S.m === m) { S.view = 'rules'; m.ready = {}; render(); } }, 7600);
+  setTimeout(function () {
+    if (S.view !== 'wheel' || S.m !== m) return;
+    S.view = 'rules'; m.ready = {};
+    if (S.cfg.quick && S.seen[g.key]) { startCount(); return; }   /* quick mode: rules only the first time a game comes up */
+    S.seen[g.key] = 1; render();
+  }, 7600);
 }
 function wheelSVG() {
   var n = GAMES.length, seg = 360 / n, R = 200, h = '';
@@ -208,7 +218,7 @@ function tvButtons() {   /* every button on the TV right now, so the host's phon
   for (var i = 0; i < bs.length && out.length < 24; i++) {
     var b = bs[i], ac = b.getAttribute('data-a'); if (b.disabled || ac === 'phone') continue;
     var lb = ac === 'kick' ? 'Remove ' + b.getAttribute('data-v') : b.textContent.replace(/\s+/g, ' ').trim();
-    out.push({ a: ac, v: b.getAttribute('data-v') || '', l: lb.slice(0, 50), alt: b.classList.contains('alt') || ac === 'kick' || ac === 'lobby' ? 1 : 0, arm: b.classList.contains('arm') ? 1 : 0 });
+    out.push({ a: ac, v: b.getAttribute('data-v') || '', l: lb.slice(0, 50), alt: ac === 'kick' ? 2 : b.classList.contains('alt') || ac === 'lobby' ? 1 : 0,   /* sort order on the host phone: main, extras, remove-player */ arm: b.classList.contains('arm') ? 1 : 0 });
   }
   return out;
 }
@@ -225,13 +235,23 @@ var VIEWS = {
       return '<span class="pchip' + (online(p.n) ? '' : ' off') + '" data-k="p-' + esc(p.n) + '" style="--i:' + (i % 6) + '">❄ ' + esc(p.n) +
         '<button class="x" data-a="kick" data-v="' + esc(p.n) + '" aria-label="Remove ' + esc(p.n) + '">×</button></span>';
     }).join('');
-    var n = S.players.length;
+    var n = S.players.length, C = S.cfg;
+    var est = C.elim === 1 ? n - 1 : 2 * n - 2, mins = est * (C.quick ? 2.5 : 4);
+    var tm = mins < 75 ? Math.round(mins / 5) * 5 + ' minutes' : (Math.round(mins / 30) / 2) + ' hours';
     return '<div class="lobby"><div class="lt"><h1 class="mega" data-k="title">Snow Day</h1><p class="sub" data-k="sub">The holiday showdown. Win your matches, survive the bracket, claim the crown.</p>' +
       '<div class="gstrip">' + GAMES.map(function (g, i) { return '<span style="--gc:' + g.color + ';--i:' + i + '" data-k="gs' + i + '">' + g.icon + '<small>' + esc(g.short) + '</small></span>'; }).join('') + '</div></div>' +
       qrBox(true) + '</div>' +
-      '<h3>Players (' + n + ')</h3><div class="plist">' + (ps || '<p class="dim">Waiting for players… everyone scan the code with your phone.</p>') + '</div>' +
-      '<div class="row"><button class="btn big" data-a="begin" data-auto' + (n < 2 ? ' disabled' : '') + '>' + (n < 2 ? 'Need at least 2 players' : 'Everyone’s in — build the bracket!') + '</button></div>' +
-      '<p class="dim small">Double elimination: lose twice and you’re out. ' + (n > 1 && n % 2 ? 'Odd number of players — someone gets a bye each round.' : '') + '</p>';
+      '<h3>' + (C.teams ? 'Teams' : 'Players') + ' (' + n + ')</h3><div class="plist">' + (ps || '<p class="dim">' + (C.teams ? 'Waiting for teams… one phone per team: scan the code and join with your team name.' : 'Waiting for players… everyone scan the code with your phone.') + '</p>') + '</div>' +
+      '<div class="row"><button class="btn big" data-a="begin" data-auto' + (n < 2 ? ' disabled' : '') + '>' + (n < 2 ? 'Need at least 2 ' + (C.teams ? 'teams' : 'players') : 'Everyone’s in — build the bracket!') + '</button></div>' +
+      '<div class="opts3"><span class="olbl">Host settings:</span>' +
+      '<button class="btn alt sm tog' + (C.elim === 1 ? ' on' : '') + '" data-a="opt" data-v="elim">' + (C.elim === 1 ? '🏆 Single elimination' : '🏆 Double elimination') + '</button>' +
+      '<button class="btn alt sm tog' + (C.quick ? ' on' : '') + '" data-a="opt" data-v="quick">⚡ Quick mode: ' + (C.quick ? 'ON' : 'OFF') + '</button>' +
+      '<button class="btn alt sm tog' + (C.teams ? ' on' : '') + '" data-a="opt" data-v="teams">👥 Teams: ' + (C.teams ? 'ON' : 'OFF') + '</button></div>' +
+      '<p class="dim small">' + (C.elim === 1 ? 'Single elimination: lose once and you’re out. ' : 'Double elimination: lose twice and you’re out. ') +
+      (C.quick ? 'Quick mode: shorter games, and each game’s rules show only the first time. ' : '') +
+      (C.teams ? 'Teams: each team shares one phone and plays as one. ' : '') +
+      (n > 1 && n % 2 ? 'Odd number — someone gets a bye each round. ' : '') +
+      (n > 2 ? 'About ' + est + ' matches, roughly ' + tm + '.' : '') + '</p>';
   },
   bracket: function () {
     var nx = pending();
@@ -239,7 +259,7 @@ var VIEWS = {
     var KEEP = S.players.length > 16 ? 2 : S.players.length > 10 ? 3 : 99, first = Math.max(0, S.rounds.length - KEEP);
     var cols = S.rounds.map(function (r, ri) {
       if (ri < first) return '';
-      var secs = [['W', 'Winners', 'w'], ['L', 'Last Chance', 'l'], ['F', 'Grand Final', 'f'], ['F2', 'Grand Final Rematch', 'f']].map(function (s) {
+      var secs = [['W', LIVES() === 1 ? 'Knockout' : 'Winners', 'w'], ['L', 'Last Chance', 'l'], ['F', 'Grand Final', 'f'], ['F2', 'Grand Final Rematch', 'f']].map(function (s) {
         var ms = r.ms.filter(function (m) { return m.br === s[0]; }); if (!ms.length) return '';
         var cl = ms.length > 12 ? ' c3' : ms.length > 6 ? ' c2' : '';   /* long lists wrap into 2–3 columns */
         return '<div class="sec ' + s[2] + cl + '"><h4>' + s[1] + '</h4><div class="mcs">' + ms.map(function (m, mi) { return card(m, ri, mi); }).join('') + '</div></div>';
@@ -256,7 +276,7 @@ var VIEWS = {
     return '<div class="top"><h1>The Bracket</h1><div class="row"><button class="btn big" data-a="next" data-auto>' + (nx ? 'Play next match' : 'Start next round') + '</button>' +
       '<button class="btn alt sm" data-a="lobby">Back to lobby</button></div></div>' +
       '<div class="bwrap' + (S.players.length > 10 ? ' dense' : '') + '"><div class="bracket">' + cols + '</div></div>' +
-      '<div class="stand"><div class="st w"><h4>❄❄ Undefeated</h4>' + names(und) + '</div><div class="st l"><h4>❄ One life left</h4>' + names(one) + '</div><div class="st o"><h4>Out</h4>' + names(out) + '</div></div>';
+      '<div class="stand' + (LIVES() === 1 ? ' two' : '') + '"><div class="st w"><h4>' + (LIVES() === 1 ? '❄ Still in' : '❄❄ Undefeated') + '</h4>' + names(und) + '</div>' + (LIVES() === 1 ? '' : '<div class="st l"><h4>❄ One life left</h4>' + names(one) + '</div>') + '<div class="st o"><h4>Out</h4>' + names(out) + '</div></div>';
     function card(m, ri, mi) {
       var isNext = nx === m, st = 'style="--i:' + mi + '"';
       if (m.bye) return '<div class="mc bye" data-k="m' + m.id + '" ' + st + '><div class="pr win">' + esc(m.a) + '</div><span class="stamp">BYE</span></div>';
@@ -280,7 +300,7 @@ var VIEWS = {
     function rc(n, cls) { var r = m.ready && m.ready[n]; return '<div class="rdy ' + cls + (r ? ' on' : '') + '" data-k="r' + n + (r ? 1 : 0) + '"><b>' + esc(n) + '</b><span>' + (r ? '✔ Ready!' : online(n) ? 'Tap Ready on your phone' : 'Phone not connected') + '</span></div>'; }
     return '<div class="rules" style="--gc:' + g.color + '"><div class="rh" data-k="rh"><span class="ricon">' + g.icon + '</span><div><p class="brl">' + esc(m.a) + ' vs ' + esc(m.b) + '</p><h1>' + esc(g.name) + '</h1></div></div>' +
       '<div class="rgrid"><div class="rbox" data-k="rb1"><h3>How to play</h3><ul>' + g.how.map(function (h) { return '<li>' + esc(h) + '</li>'; }).join('') + '</ul></div>' +
-      '<div class="rbox win" data-k="rb2"><h3>🏆 How to win</h3><p>' + esc(g.win) + '</p></div></div>' +
+      '<div class="rbox win" data-k="rb2"><h3>🏆 How to win</h3><p>' + esc(g.win) + '</p>' + (S.cfg.quick && g.quick ? '<p class="qnote">⚡ Quick mode: ' + esc(g.quick) + '</p>' : '') + '</div></div>' +
       '<div class="rdys">' + rc(m.a, 'a') + rc(m.b, 'b') + '</div>' +
       '<div class="row c"><button class="btn alt sm" data-a="force">Start without waiting</button></div></div>';
   },
@@ -331,6 +351,7 @@ function act(a, v) {
   switch (a) {
     case 'kick': S.players = S.players.filter(function (p) { return p.n !== v; }); render(); break;
     case 'begin': startTournament(); break;
+    case 'opt': if (S.view === 'lobby') { if (v === 'elim') S.cfg.elim = S.cfg.elim === 1 ? 2 : 1; else if (v === 'quick' || v === 'teams') S.cfg[v] = !S.cfg[v]; render(); } break;
     case 'next': playNext(); break;
     case 'lobby': clearTimer(); S.view = 'lobby'; S.m = null; S.rounds = []; S.champ = null; S.players = S.players.filter(function (p) { return online(p.n); }); render(); break;
     case 'spin': spin(); break;
@@ -370,7 +391,7 @@ function save() {
     try {
       var v = S.view; if (v === 'vs' || v === 'wheel' || v === 'rules' || v === 'count' || v === 'game') v = 'bracket';
       var rounds = S.rounds.map(function (r) { return { n: r.n, ms: r.ms.map(function (m) { return { id: m.id, a: m.a, b: m.b, br: m.br, winner: m.winner, loser: m.loser, game: m.game, bye: m.bye }; }) }; });
-      localStorage.setItem('snowday-state', JSON.stringify({ t: Date.now(), code: code, view: v === 'result' ? 'bracket' : v, players: S.players, rounds: rounds, champ: S.champ, lastGames: S.lastGames, outCount: S.outCount, host: S.host || '' }));
+      localStorage.setItem('snowday-state', JSON.stringify({ t: Date.now(), code: code, view: v === 'result' ? 'bracket' : v, players: S.players, rounds: rounds, champ: S.champ, lastGames: S.lastGames, outCount: S.outCount, host: S.host || '', cfg: S.cfg, seen: S.seen }));
     } catch (e) {}
   }, 300);
 }
@@ -378,7 +399,7 @@ function restore() {
   try {
     var d = JSON.parse(localStorage.getItem('snowday-state') || 'null');
     if (!d || Date.now() - d.t > 8 * 3600e3) return '';
-    S.players = d.players || []; S.rounds = d.rounds || []; S.champ = d.champ; S.lastGames = d.lastGames || []; S.outCount = d.outCount || 0; S.host = d.host || '';
+    S.players = d.players || []; S.rounds = d.rounds || []; S.champ = d.champ; S.lastGames = d.lastGames || []; S.outCount = d.outCount || 0; S.host = d.host || ''; if (d.cfg) S.cfg = d.cfg; S.seen = d.seen || {};
     S.view = d.view || 'lobby';
     return d.code || '';
   } catch (e) { return ''; }
@@ -631,7 +652,7 @@ function renderPhone(force) {
       '<button class="lnk" data-a="tvmode">Use this screen as the TV instead</button></div>';
   } else if (!me || !hostSt || hostSt.me !== me) {
     scope = 'name';
-    html = '<div class="pw"><h1>What’s your name?</h1><form id="namef"><input id="nm" maxlength="14" autocomplete="off" placeholder="Your name" value="' + esc(me) + '"><button class="btn">Join</button></form><p class="err">' + esc(pjoin.nameErr || '') + '</p>' +
+    html = '<div class="pw"><h1>What’s your name?</h1><form id="namef"><input id="nm" maxlength="18" autocomplete="off" placeholder="Your name or team name" value="' + esc(me) + '"><button class="btn">Join</button></form><p class="err">' + esc(pjoin.nameErr || '') + '</p>' +
       (hostSt && hostSt.players && hostSt.players.length ? '<p class="dim">Rejoining? Tap your name:</p><div class="pbtns">' + hostSt.players.map(function (n) { return '<button class="btn alt" data-a="iam" data-v="' + esc(n) + '">' + esc(n) + '</button>'; }).join('') + '</div>' : '') + '</div>';
     if (me && !hostSt) html = '<div class="pw"><h1>Joining…</h1></div>';
   } else {
