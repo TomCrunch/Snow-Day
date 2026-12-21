@@ -274,6 +274,7 @@ var VIEWS = {
     var und = act.filter(function (p) { return p.losses === 0; }), one = act.filter(function (p) { return p.losses === 1; }), out = S.players.filter(function (p) { return p.out; }).sort(function (a, b) { return b.outAt - a.outAt; });
     function names(a) { return a.map(function (p) { return '<span>' + esc(p.n) + '</span>'; }).join('') || '<span class="dim">—</span>'; }
     return '<div class="top"><h1>The Bracket</h1><div class="row"><button class="btn big" data-a="next" data-auto>' + (nx ? 'Play next match' : 'Start next round') + '</button>' +
+      '<button class="btn alt sm tog' + (S.cfg.quick ? ' on' : '') + '" data-a="opt" data-v="quick">⚡ Quick mode: ' + (S.cfg.quick ? 'ON' : 'OFF') + '</button>' +
       '<button class="btn alt sm" data-a="lobby">Back to lobby</button></div></div>' +
       '<div class="bwrap' + (S.players.length > 10 ? ' dense' : '') + '"><div class="bracket">' + cols + '</div></div>' +
       '<div class="stand' + (LIVES() === 1 ? ' two' : '') + '"><div class="st w"><h4>' + (LIVES() === 1 ? '❄ Still in' : '❄❄ Undefeated') + '</h4>' + names(und) + '</div>' + (LIVES() === 1 ? '' : '<div class="st l"><h4>❄ One life left</h4>' + names(one) + '</div>') + '<div class="st o"><h4>Out</h4>' + names(out) + '</div></div>';
@@ -351,7 +352,11 @@ function act(a, v) {
   switch (a) {
     case 'kick': S.players = S.players.filter(function (p) { return p.n !== v; }); render(); break;
     case 'begin': startTournament(); break;
-    case 'opt': if (S.view === 'lobby') { if (v === 'elim') S.cfg.elim = S.cfg.elim === 1 ? 2 : 1; else if (v === 'quick' || v === 'teams') S.cfg[v] = !S.cfg[v]; render(); } break;
+    case 'opt':
+      /* format and teams are set in the lobby; quick mode can also flip between matches (it applies from the next game) */
+      if (v === 'quick' && ['lobby', 'bracket', 'result', 'vs', 'champion'].indexOf(S.view) >= 0) { S.cfg.quick = !S.cfg.quick; render(); }
+      else if (S.view === 'lobby') { if (v === 'elim') S.cfg.elim = S.cfg.elim === 1 ? 2 : 1; else if (v === 'teams') S.cfg.teams = !S.cfg.teams; render(); }
+      break;
     case 'next': playNext(); break;
     case 'lobby': clearTimer(); S.view = 'lobby'; S.m = null; S.rounds = []; S.champ = null; S.players = S.players.filter(function (p) { return online(p.n); }); render(); break;
     case 'spin': spin(); break;
