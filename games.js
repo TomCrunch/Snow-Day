@@ -6,6 +6,8 @@ function fmt(n) { return Number(n).toLocaleString('en-US', { maximumFractionDigi
 function both(m, fn) { fn(m.a); fn(m.b); }
 function scores(m) { var s = {}; s[m.a] = 0; s[m.b] = 0; return s; }
 function L4(j) { return 'ABCD'[j]; }
+function QK() { return !!(S.cfg && S.cfg.quick); }   /* host's Quick mode: shorter games */
+function goal(m) { return m.g.goal || 2; }
 
 /* ---------------- TV text sizing: big by default, shrink only if a busy screen would run off the bottom ---------------- */
 function fitTV() {
@@ -74,7 +76,7 @@ function triviaGame(o) {
   function next(m) {
     var g = m.g;
     if (g.tb) { if (g.tbWin) { finish(g.tbWin); return; } }
-    else if (g.i === 4) {
+    else if (g.i === g.n - 1) {
       if (g.sc[m.a] !== g.sc[m.b]) { finish(g.sc[m.a] > g.sc[m.b] ? m.a : m.b); return; }
       g.tb = true;
     }
@@ -83,10 +85,10 @@ function triviaGame(o) {
     ask(m);
   }
   return {
-    key: o.key, name: o.name, short: o.short, icon: o.icon, color: o.color,
+    key: o.key, name: o.name, short: o.short, icon: o.icon, color: o.color, quick: o.quick || '3 questions instead of 5.',
     how: o.how || ['Five questions. You both answer on your phones.', 'You get 20 seconds per question.', 'Tied after five? Question 6 is a speed round: first right answer wins, and a wrong answer locks you out.'],
     win: o.win || 'Most correct answers out of 5 wins. A tie goes to the speed question.',
-    init: function (m) { m.g = { qs: more(10).map(mkQ), i: 0, sc: scores(m), ans: {}, tb: false, tbWin: null }; ask(m); },
+    init: function (m) { m.g = { qs: more(10).map(mkQ), i: 0, n: QK() ? 3 : 5, sc: scores(m), ans: {}, tb: false, tbWin: null }; ask(m); },
     act: function (m, n, t, v) {
       var g = m.g; v = +v;
       if (t !== 'ans' || g.ph !== 'ask' || !side(m, n) || g.ans[n] || !(v >= 0 && v < 4)) return;
@@ -107,17 +109,17 @@ function triviaGame(o) {
         return '<div class="' + cl + '" data-k="o' + g.i + j + '" style="--i:' + j + '"><b>' + L4(j) + '</b><span>' + esc(t) + '</span>' + who + '</div>';
       }).join('');
       var msg = !rev ? 'Answer on your phones!' : g.tb ? (g.tbWin ? '⚡ ' + esc(g.tbWin) + ' got it first!' : 'Nobody got it — another speed question!') : '';
-      return '<p class="qlbl' + (g.tb ? ' tb' : '') + '" data-k="ql' + g.i + '">' + (g.tb ? '⚡ Tiebreaker — SPEED ROUND! First right answer wins' : 'Question ' + (g.i + 1) + ' of 5') + '</p>' +
+      return '<p class="qlbl' + (g.tb ? ' tb' : '') + '" data-k="ql' + g.i + '">' + (g.tb ? '⚡ Tiebreaker — SPEED ROUND! First right answer wins' : 'Question ' + (g.i + 1) + ' of ' + g.n) + '</p>' +
         (q.map ? '<div class="geoq"><div class="geobox" data-k="gm' + g.i + '">' + geoSVG(q.map) + '</div><div><h2 class="q" data-k="q' + g.i + '">' + esc(q.q) + '</h2><div class="opts one">' + opts + '</div></div></div><p class="gmsg">' + msg + '</p>' :
         '<h2 class="q" data-k="q' + g.i + '">' + esc(q.q) + '</h2><div class="opts">' + opts + '</div><p class="gmsg">' + msg + '</p>');
     },
     pub: function (m, n) {
       var g = m.g, q = g.qs[g.i], rev = g.ph === 'reveal';
-      return { ph: g.ph, i: g.i, tb: g.tb, q: q.q + (q.map ? ' 👀 Look at the map on the TV.' : ''), o: q.o, c: rev ? q.c : -1, mine: g.ans[n] ? g.ans[n].v : null, sc: g.sc, tbWin: g.tbWin };
+      return { ph: g.ph, i: g.i, n: g.n, tb: g.tb, q: q.q + (q.map ? ' 👀 Look at the map on the TV.' : ''), o: q.o, c: rev ? q.c : -1, mine: g.ans[n] ? g.ans[n].v : null, sc: g.sc, tbWin: g.tbWin };
     },
     phone: function (gs, ctx) {
       var rev = gs.ph === 'reveal';
-      var h = '<p class="qlbl' + (gs.tb ? ' tb' : '') + '">' + (gs.tb ? '⚡ Speed round!' : 'Question ' + (gs.i + 1) + ' of 5') + ' <span class="timer" data-timer></span></p><p class="pq">' + esc(gs.q) + '</p>';
+      var h = '<p class="qlbl' + (gs.tb ? ' tb' : '') + '">' + (gs.tb ? '⚡ Speed round!' : 'Question ' + (gs.i + 1) + ' of ' + gs.n) + ' <span class="timer" data-timer></span></p><p class="pq">' + esc(gs.q) + '</p>';
       if (!ctx.role) return h + (rev ? '<p>Answer: <b>' + esc(gs.o[gs.c]) + '</b></p>' : '<p class="dim">' + esc(ctx.a) + ' and ' + esc(ctx.b) + ' are answering…</p>');
       if (!rev && gs.mine == null) return h + '<div class="pbtns">' + gs.o.map(function (t, j) { return '<button class="opt" data-a="ga" data-v="ans:' + j + '"><b>' + L4(j) + '</b><span>' + esc(t) + '</span></button>'; }).join('') + '</div>';
       if (!rev) return h + '<div class="big-msg' + (gs.tb ? ' bad' : '') + '">' + (gs.tb ? '✖ Wrong — locked out' : 'Locked in: ' + L4(gs.mine)) + '</div><p class="dim">Waiting…</p>';
@@ -174,7 +176,8 @@ var SKETCH = {
   key: 'draw', name: 'Sketch Off', short: 'Sketch', icon: '✏️', color: '#ffb547',
   how: ['You both get the same holiday prompt.', 'Draw it on your phone. You have 60 seconds. Tap “I’m done” if you finish early.', 'The drawings show up as “Drawing 1” and “Drawing 2” in random order. Everyone watching votes for the better one without knowing who drew it.'],
   win: 'Most votes wins. A tied vote means a 15-second SKETCH OFF with a new prompt, then everyone votes again. If nobody else is here to vote, the host picks.',
-  init: function (m) { m.g = { prompt: pick('draw', DRAW, 1)[0], rd: -1 }; skRound(m, SK_DRAW); },
+  quick: '45 seconds to draw instead of 60.',
+  init: function (m) { m.g = { prompt: pick('draw', DRAW, 1)[0], rd: -1 }; skRound(m, QK() ? 45 : SK_DRAW); },
   onDraw: function (m, n, d) {
     var g = m.g; if (g.ph !== 'draw' || !side(m, n)) return;
     if ((d.r || 0) !== g.rd) return;
@@ -260,7 +263,7 @@ function hgMiss(m, msg) {
 }
 function hgWin(m, n) {
   var g = m.g; g.ph = 'won'; g.win = n; g.sc[n]++;
-  var over = g.sc[n] >= 2;   /* best of 3: first to solve 2 phrases */
+  var over = g.sc[n] >= goal(m);   /* best of 3: first to solve 2 phrases (quick mode: 1) */
   g.msg = over ? n + ' wins the match, ' + g.sc[n] + ' to ' + g.sc[other(m, n)] + '!' : n + ' solved it! ' + n + ' leads ' + g.sc[n] + '–' + g.sc[other(m, n)] + '.';
   if (!over && g.sc[n] === g.sc[other(m, n)]) g.msg = n + ' solved it! Tied 1–1 — next phrase decides it.';
   setTimer(5, function () { if (over) finish(n); else { g.turn = other(m, n); hgNew(m); } });
@@ -290,7 +293,8 @@ var HANGMAN = {
   key: 'hang', name: 'Holiday Hangman', short: 'Hangman', icon: '⛄', color: '#7fd7ff',
   how: ['You take turns guessing letters in the same hidden holiday phrase.', 'Right letter? Go again. Wrong letter? Your turn ends and the snowman melts a little.', 'On your turn you can try to solve the whole phrase instead. 20 seconds per turn.'],
   win: 'Best of 3: first to solve 2 phrases wins. Solve a phrase (or reveal its last letter) to take it. If the snowman melts, nobody scores and a new phrase starts.',
-  init: function (m) { m.g = { turn: rnd([m.a, m.b]), sc: scores(m) }; hgNew(m); },
+  quick: 'One phrase: solve it and you win.',
+  init: function (m) { m.g = { turn: rnd([m.a, m.b]), sc: scores(m), goal: QK() ? 1 : 2 }; hgNew(m); },
   act: function (m, n, t, v) {
     var g = m.g; if (g.ph !== 'play' || n !== g.turn) return;
     if (t === 'letter') {
@@ -311,12 +315,12 @@ var HANGMAN = {
     var g = m.g, mask = hgMask(g);
     var keys = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(function (L) { var u = g.used.indexOf(L) >= 0; return '<span class="lk' + (u ? (g.w.indexOf(L) >= 0 ? ' hit' : ' miss') : '') + '">' + L + '</span>'; }).join('');
     return '<div class="hang"><div class="hgl">' + snowman(g.miss, g.ph === 'melt') + '<p class="dim c">Misses: ' + g.miss + ' of ' + HG_MAX + '</p></div><div class="hgr">' +
-      '<p class="qlbl">Phrase ' + g.r + ' · best of 3</p>' + phraseTiles(mask, 'h' + g.r + '-') + '<div class="lks">' + keys + '</div><p class="gmsg" data-k="hm' + esc(g.msg) + '">' + esc(g.msg) + '</p></div></div>';
+      '<p class="qlbl">Phrase ' + g.r + (g.goal > 1 ? ' · best of 3' : ' · solve it to win') + '</p>' + phraseTiles(mask, 'h' + g.r + '-') + '<div class="lks">' + keys + '</div><p class="gmsg" data-k="hm' + esc(g.msg) + '">' + esc(g.msg) + '</p></div></div>';
   },
-  pub: function (m, n) { var g = m.g; return { ph: g.ph, mask: hgMask(g), used: g.used, turn: g.turn, msg: g.msg, miss: g.miss, win: g.win, sc: g.sc }; },
+  pub: function (m, n) { var g = m.g; return { ph: g.ph, mask: hgMask(g), used: g.used, turn: g.turn, msg: g.msg, miss: g.miss, win: g.win, sc: g.sc, goal: g.goal }; },
   phone: function (gs, ctx) {
     var mask = '<p class="pmask">' + gs.mask.map(function (c) { return c === '' ? '_' : c === ' ' ? '&nbsp;&nbsp;' : esc(c); }).join(' ') + '</p>';
-    var sc = '<p class="dim">Score: ' + esc(ctx.a) + ' ' + gs.sc[ctx.a] + ' · ' + esc(ctx.b) + ' ' + gs.sc[ctx.b] + ' (best of 3)</p>';
+    var sc = '<p class="dim">Score: ' + esc(ctx.a) + ' ' + gs.sc[ctx.a] + ' · ' + esc(ctx.b) + ' ' + gs.sc[ctx.b] + (gs.goal > 1 ? ' (best of 3)' : '') + '</p>';
     if (gs.ph === 'won') return mask + '<div class="big-msg ' + (gs.win === ctx.me ? 'ok' : '') + '">' + (gs.win === ctx.me ? 'You solved it!' : esc(gs.win) + ' solved it!') + '</div>' + sc;
     if (gs.ph === 'melt') return mask + '<div class="big-msg">The snowman melted!</div><p>New phrase coming…</p>' + sc;
     if (!ctx.role || gs.turn !== ctx.me) return mask + '<p class="dim">' + esc(gs.msg) + '</p><div class="big-msg">' + esc(gs.turn) + '’s turn</div>' + sc;
@@ -334,7 +338,8 @@ var FLIPG = {
   key: 'flip', name: 'Flip Phrase', short: 'Flip', icon: '🔤', color: '#b69cff',
   how: ['A hidden holiday phrase is on the board.', 'A new letter flips over every 4 seconds. Type your guess on your phone whenever you think you know it.', 'A wrong guess locks you out for 3 seconds.'],
   win: 'First to solve 2 phrases wins.',
-  init: function (m) { m.g = { sc: scores(m), n: 0 }; flNew(m); },
+  quick: 'First to solve 1 phrase wins.',
+  init: function (m) { m.g = { sc: scores(m), n: 0, goal: QK() ? 1 : 2 }; flNew(m); },
   tick: function (m) {
     var g = m.g; if (g.ph !== 'play') return;
     Object.keys(g.lock).forEach(function (k) { if (g.lock[k] > 0) g.lock[k]--; });
@@ -347,17 +352,17 @@ var FLIPG = {
     var g = m.g; if (t !== 'guess' || g.ph !== 'play' || !side(m, n) || g.lock[n] > 0) return;
     if (norm(v) === norm(g.w)) {
       g.sc[n]++; g.by = n; g.ph = 'got'; g.msg = n + ' got it!';
-      setTimer(4, function () { if (g.sc[n] >= 2) finish(n); else flNew(m); });
+      setTimer(4, function () { if (g.sc[n] >= goal(m)) finish(n); else flNew(m); });
     } else { g.lock[n] = 3; g.msg = n + ' guessed “' + String(v).slice(0, 40) + '” — locked out for 3 seconds!'; }
   },
   podExtra: function (m, n) { var g = m.g; return g && g.lock[n] > 0 ? '<span class="chk bad">🔒 locked</span>' : ''; },
   tv: function (m) {
     var g = m.g;
-    return '<p class="qlbl">Phrase ' + g.n + ' · first to 2</p><div class="flipb">' + phraseTiles(flMask(g), 'f' + g.n + '-') + '</div><p class="gmsg' + (g.ph === 'got' ? ' big' : '') + '" data-k="fm' + esc(g.msg) + '">' + esc(g.msg) + '</p>';
+    return '<p class="qlbl">Phrase ' + g.n + ' · first to ' + g.goal + '</p><div class="flipb">' + phraseTiles(flMask(g), 'f' + g.n + '-') + '</div><p class="gmsg' + (g.ph === 'got' ? ' big' : '') + '" data-k="fm' + esc(g.msg) + '">' + esc(g.msg) + '</p>';
   },
-  pub: function (m, n) { var g = m.g; return { ph: g.ph, n: g.n, sc: g.sc, lock: g.lock[n] > 0, by: g.by, w: g.ph === 'play' ? '' : g.w }; },
+  pub: function (m, n) { var g = m.g; return { ph: g.ph, n: g.n, goal: g.goal, sc: g.sc, lock: g.lock[n] > 0, by: g.by, w: g.ph === 'play' ? '' : g.w }; },
   phone: function (gs, ctx) {
-    var sc = '<p class="dim">Score: ' + esc(ctx.a) + ' ' + gs.sc[ctx.a] + ' · ' + esc(ctx.b) + ' ' + gs.sc[ctx.b] + ' (first to 2)</p>';
+    var sc = '<p class="dim">Score: ' + esc(ctx.a) + ' ' + gs.sc[ctx.a] + ' · ' + esc(ctx.b) + ' ' + gs.sc[ctx.b] + ' (first to ' + gs.goal + ')</p>';
     if (gs.ph !== 'play') return '<div class="big-msg ' + (gs.by === ctx.me ? 'ok' : '') + '">' + (gs.by ? (gs.by === ctx.me ? 'You got it!' : esc(gs.by) + ' got it!') : 'Nobody got it') + '</div><p>' + esc(gs.w) + '</p>' + sc;
     if (!ctx.role) return '<div class="big-msg">Watch the board!</div>' + sc;
     return '<p class="qlbl">Phrase ' + gs.n + ' — watch the TV</p><form data-t="guess" data-keep><input id="flg" autocomplete="off" autocapitalize="characters" placeholder="Type the phrase"' + (gs.lock ? ' disabled' : '') + '><button class="btn"' + (gs.lock ? ' disabled' : '') + '>Guess</button></form>' +
@@ -367,7 +372,7 @@ var FLIPG = {
 
 /* ---------------- Snow Day Wordle ---------------- */
 function judge(g, w) { var r = [0, 0, 0, 0, 0], cnt = {}, i; for (i = 0; i < 5; i++) { if (g[i] === w[i]) r[i] = 2; else cnt[w[i]] = (cnt[w[i]] || 0) + 1; } for (i = 0; i < 5; i++) { if (r[i] !== 2 && cnt[g[i]] > 0) { r[i] = 1; cnt[g[i]]--; } } return r; }
-function wdNew(m) { var g = m.g; g.w = pick('word', WORDS, 1)[0].toLowerCase(); g.b = {}; both(m, function (n) { g.b[n] = { rows: [], done: 0, ok: 0, t: 0 }; }); g.t0 = Date.now(); g.ph = 'play'; g.r = (g.r || 0) + 1; setTimer(180, function () { wdEnd(m); }); }
+function wdNew(m) { var g = m.g; g.w = pick('word', WORDS, 1)[0].toLowerCase(); g.b = {}; both(m, function (n) { g.b[n] = { rows: [], done: 0, ok: 0, t: 0 }; }); g.t0 = Date.now(); g.ph = 'play'; g.r = (g.r || 0) + 1; setTimer(QK() ? 120 : 180, function () { wdEnd(m); }); }
 function wdEnd(m) {
   var g = m.g; if (g.ph !== 'play') return; clearTimer();
   var A = g.b[m.a], B = g.b[m.b];
@@ -395,6 +400,7 @@ var WORDLE = {
   key: 'word', name: 'Snow Day Wordle', short: 'Wordle', icon: '🟩', color: '#6fe3a7',
   how: ['You both get the same secret 5-letter word. Every word is holiday or winter themed!', 'Guess on your phone. Green = right letter, right spot. Yellow = in the word, wrong spot. Gray = not in the word.', 'You get 6 guesses and 3 minutes. The TV shows only your colors, never your letters.'],
   win: 'Solve it in fewer guesses. Same number of guesses? The faster time wins. If nobody solves it, you get a new word.',
+  quick: '2 minutes instead of 3.',
   init: function (m) { m.g = {}; wdNew(m); },
   act: function (m, n, t, v) {
     var g = m.g; if (t !== 'wguess' || g.ph !== 'play' || !side(m, n)) return;
@@ -449,14 +455,15 @@ function esReveal(m) {
 }
 function esNext(m) {
   var g = m.g, A = g.sc[m.a], B = g.sc[m.b];
-  if (Math.max(A, B) >= 2 && A !== B) { finish(A > B ? m.a : m.b); return; }
+  if (Math.max(A, B) >= goal(m) && A !== B) { finish(A > B ? m.a : m.b); return; }
   g.i++; if (g.i >= g.qs.length) g.qs = g.qs.concat(pick('est', EST, 5)); esAsk(m);
 }
 var ESTIMATOR = {
   key: 'est', name: 'The Estimator', short: 'Estimate', icon: '📏', color: '#ffe066',
   how: ['You get a question about how long, tall, heavy or big something is.', 'You both type your best guess on your phone. You have 40 seconds.', 'Closest guess gets a point. A tie scores nothing for either of you.'],
   win: 'First to 2 points wins.',
-  init: function (m) { m.g = { qs: pick('est', EST, 8), i: 0, sc: scores(m), ans: {}, pt: [] }; esAsk(m); },
+  quick: 'First to 1 point wins.',
+  init: function (m) { m.g = { qs: pick('est', EST, 8), i: 0, sc: scores(m), ans: {}, pt: [], goal: QK() ? 1 : 2 }; esAsk(m); },
   act: function (m, n, t, v) {
     var g = m.g; v = +v; if (t !== 'est' || g.ph !== 'ask' || !side(m, n) || g.ans[n] != null || !isFinite(v)) return;
     g.ans[n] = v; if (g.ans[m.a] != null && g.ans[m.b] != null) esReveal(m);
@@ -464,7 +471,7 @@ var ESTIMATOR = {
   hostAct: function (m, a) { if (a === 'esnext' && m.g.ph === 'reveal') { clearTimer(); esNext(m); } },
   podExtra: function (m, n) { var g = m.g; return g && g.ph === 'ask' ? (g.ans[n] != null ? '<span class="chk">✔ locked in</span>' : '<span class="chk dim">thinking…</span>') : ''; },
   tv: function (m) {
-    var g = m.g, q = g.qs[g.i], h = '<p class="qlbl" data-k="eq' + g.i + '">Question ' + (g.i + 1) + ' · first to 2</p><h2 class="q" data-k="eqq' + g.i + '">' + esc(q.q) + '</h2><p class="unit">Answer in <b>' + esc(q.u) + '</b></p>';
+    var g = m.g, q = g.qs[g.i], h = '<p class="qlbl" data-k="eq' + g.i + '">Question ' + (g.i + 1) + ' · first to ' + g.goal + '</p><h2 class="q" data-k="eqq' + g.i + '">' + esc(q.q) + '</h2><p class="unit">Answer in <b>' + esc(q.u) + '</b></p>';
     if (g.ph === 'ask') return h + '<p class="gmsg">Lock in your guess on your phones!</p>';
     var vals = [q.a]; both(m, function (n) { if (g.ans[n] != null) vals.push(g.ans[n]); });
     var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals), pad = (hi - lo) * .12 || Math.max(1, Math.abs(hi) * .2);
@@ -505,14 +512,15 @@ function prReveal(m) {
 }
 function prNext(m) {
   var g = m.g, A = g.sc[m.a], B = g.sc[m.b];
-  if (Math.max(A, B) >= 2 && A !== B) { finish(A > B ? m.a : m.b); return; }
+  if (Math.max(A, B) >= goal(m) && A !== B) { finish(A > B ? m.a : m.b); return; }
   g.i++; if (g.i >= g.qs.length) g.qs = g.qs.concat(pick('price', PRICES, 5)); prAsk(m);
 }
 var PRICEGAME = {
   key: 'price', name: 'The Price Is Right', short: 'Price', icon: '💰', color: '#ff8f6b',
   how: ['An item comes up on the TV.', 'You both bid what you think it costs, on your phone. You have 30 seconds.', 'Closest bid WITHOUT GOING OVER gets the point. Over the price? Your bid doesn’t count.'],
   win: 'First to 2 points wins. If you both go over, or bid the same, nobody scores.',
-  init: function (m) { m.g = { qs: pick('price', PRICES, 8), i: 0, sc: scores(m), ans: {}, pt: [] }; prAsk(m); },
+  quick: 'First to 1 point wins.',
+  init: function (m) { m.g = { qs: pick('price', PRICES, 8), i: 0, sc: scores(m), ans: {}, pt: [], goal: QK() ? 1 : 2 }; prAsk(m); },
   act: function (m, n, t, v) {
     var g = m.g; v = Math.round(+v * 100) / 100; if (t !== 'bid' || g.ph !== 'ask' || !side(m, n) || g.ans[n] != null || !isFinite(v) || v < 0) return;
     g.ans[n] = v; if (g.ans[m.a] != null && g.ans[m.b] != null) prReveal(m);
@@ -521,7 +529,7 @@ var PRICEGAME = {
   podExtra: function (m, n) { var g = m.g; return g && g.ph === 'ask' ? (g.ans[n] != null ? '<span class="chk">✔ bid in</span>' : '<span class="chk dim">thinking…</span>') : ''; },
   tv: function (m) {
     var g = m.g, q = g.qs[g.i];
-    var h = '<p class="qlbl" data-k="pq' + g.i + '">Item ' + (g.i + 1) + ' · first to 2 · closest without going over</p><div class="pritem" data-k="pi' + g.i + '"><span class="prico">' + q.i + '</span><div><h2 class="q">' + esc(q.q) + '</h2><p class="dim">' + esc(q.d) + '</p></div></div>';
+    var h = '<p class="qlbl" data-k="pq' + g.i + '">Item ' + (g.i + 1) + ' · first to ' + g.goal + ' · closest without going over</p><div class="pritem" data-k="pi' + g.i + '"><span class="prico">' + q.i + '</span><div><h2 class="q">' + esc(q.q) + '</h2><p class="dim">' + esc(q.d) + '</p></div></div>';
     if (g.ph === 'ask') return h + '<p class="gmsg">Bid on your phones!</p>';
     function bid(n) {
       var v = g.ans[n], over = v != null && v > q.a;
@@ -632,7 +640,7 @@ var GAMES = [
   triviaGame({ key: 'trivia', name: 'General Trivia', short: 'Trivia', icon: '❓', color: '#ff5d73', bank: TRIVIA, live: true }),
   triviaGame({ key: 'movies', name: 'Holiday Movie Trivia', short: 'Movies', icon: '🎬', color: '#f7a8ff', bank: MOVIES }),
   SKETCH, HANGMAN, FLIPG, WORDLE, ESTIMATOR, PRICEGAME,
-  triviaGame({ key: 'geo', name: 'Where in the World?', short: 'Maps', icon: '🌍', color: '#4dd4b0', gen: geoGen,
+  triviaGame({ key: 'geo', name: 'Where in the World?', short: 'Maps', icon: '🌍', color: '#4dd4b0', gen: geoGen, quick: '3 maps instead of 5.',
     how: ['A country lights up on a map on the TV.', 'Pick its name on your phone. Five maps, 20 seconds each.', 'Tied after five? Map 6 is a speed round: first right answer wins, and a wrong answer locks you out.'],
     win: 'Most correct out of 5 wins. A tie goes to the speed round.' })
 ];
