@@ -452,7 +452,8 @@ var EST = [
 {q:'How many Harry Potter books are there?',a:7,u:'books'}
 ];
 
-/* The Price Is Right: well-known list prices. Launch prices and long-fixed prices are used so the answer doesn't drift over time. */
+/* The Price Is Right: well-known list prices (launch prices and long-fixed prices don't drift), plus everyday items priced at Target.
+   Target prices change: re-check them now and then and edit the a: values. */
 var PRICES = [
 {i:'🌭',q:'Costco hot dog & soda combo',d:'Food court price (unchanged since 1985)',a:1.50},
 {i:'🍗',q:'Costco rotisserie chicken',d:'Warehouse price (unchanged since 2009)',a:4.99},
@@ -499,5 +500,32 @@ var PRICES = [
 {i:'👟',q:'Nike Air Force 1 ’07',d:'List price, 2025',a:115},
 {i:'🧸',q:'The original Tickle Me Elmo',d:'Store price, Christmas 1996',a:28.99},
 {i:'🦉',q:'The original Furby',d:'Store price, Christmas 1998',a:35},
-{i:'🚗',q:'2025 Toyota Camry LE',d:'Starting MSRP (before destination fee)',a:28400}
+{i:'🚗',q:'2025 Toyota Camry LE',d:'Starting MSRP (before destination fee)',a:28400},
+/* Target price checks: everyday household and grocery items */
+{i:'🧺',q:'Tide Oxi Boost Power Pods, 32 count',d:'Target.com price (checked Dec 2026)',a:15.99},
+{i:'🧺',q:'Tide Original Pods, 31 count',d:'Target.com price (checked Dec 2026)',a:9.99},
+{i:'🧻',q:'Charmin Ultra Soft toilet paper, 18 Mega XL rolls',d:'Target.com price (checked Dec 2026)',a:29.99},
+{i:'🧻',q:'Charmin Ultra Soft toilet paper, 6 Mega rolls',d:'Target.com price (checked Dec 2026)',a:7.99},
+{i:'🧻',q:'Charmin Ultra Gentle toilet paper, 18 Mega rolls',d:'Target.com price (checked Dec 2026)',a:19.99},
+{i:'🧻',q:'Bounty Select-A-Size paper towels, 12 Triple rolls',d:'Target.com price (checked Dec 2026)',a:33.49},
+{i:'🧻',q:'Bounty Essentials paper towels, 2 Triple rolls',d:'Target.com price (checked Dec 2026)',a:5.29},
+{i:'🧻',q:'Scott paper towels, 6 Triple rolls',d:'Target.com price (checked Dec 2026)',a:9.99},
+{i:'🧽',q:'Clorox Disinfecting Wipes, 3-pack (225 wipes)',d:'Target.com price (checked Dec 2026)',a:12.99},
+{i:'🧽',q:'Clorox Disinfecting Wipes, 4-pack (300 wipes)',d:'Target.com price (checked Dec 2026)',a:16.79},
+{i:'🧽',q:'Clorox Disinfecting Wipes, 3 small tubs (105 wipes)',d:'Target.com price (checked Dec 2026)',a:7.39},
+{i:'🍽️',q:'Dawn Platinum EZ-Squeeze dish soap, 18 oz',d:'Target.com price (checked Dec 2026)',a:3.99},
+{i:'🗑️',q:'Glad ForceFlex 13-gallon kitchen trash bags, 50 count',d:'Target.com price (checked Dec 2026)',a:12.79},
+{i:'🔋',q:'Duracell Coppertop AA batteries, 8-pack',d:'Target.com price (checked Dec 2026)',a:8.29},
+{i:'🧀',q:'One box of Kraft Mac & Cheese (7.25 oz)',d:'Target.com price (checked Dec 2026)',a:1.29},
+{i:'🧀',q:'Kraft Mac & Cheese, 10-box pack',d:'Target.com price (checked Dec 2026)',a:11.49},
+{i:'🥤',q:'Coca-Cola 12-pack of cans',d:'Target.com price (checked Dec 2026)',a:8.89},
+{i:'🥤',q:'Coca-Cola 24-pack of cans',d:'Target.com price (checked Dec 2026)',a:15.29},
+{i:'🥤',q:'Coca-Cola 2-liter bottle',d:'Target.com price (checked Dec 2026)',a:2.99},
+{i:'🥤',q:'Coca-Cola 6-pack of 16.9-oz bottles',d:'Target.com price (checked Dec 2026)',a:4.29},
+{i:'🌮',q:'Doritos Nacho Cheese, Party Size bag (14.5 oz)',d:'Target.com price (checked Dec 2026)',a:6.69},
+{i:'🌮',q:'Doritos Nacho Cheese, regular bag (9.25 oz)',d:'Target.com price (checked Dec 2026)',a:5.19},
+{i:'🍫',q:'Hershey’s Kisses Christmas bag (10.1 oz)',d:'Target.com price (checked Dec 2026)',a:5.29},
+{i:'🍫',q:'Hershey’s Kisses giant party bag (35.8 oz)',d:'Target.com price (checked Dec 2026)',a:14.89},
+{i:'🍫',q:'Hershey’s milk chocolate bar XL (4.4 oz)',d:'Target.com price (checked Dec 2026)',a:2.49},
+{i:'☕',q:'Folgers Black Silk ground coffee, 22.6-oz canister',d:'Target.com price (checked Dec 2026)',a:15.49}
 ];
