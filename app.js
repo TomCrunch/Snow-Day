@@ -192,7 +192,7 @@ function render() {
 }
 function netChip() {
   var n = 0; conns.forEach(function (c) { if (c.name) n++; });
-  $('#net').innerHTML = isPhone ? 'Phone controller' : code ? 'Join code <b>' + code + '</b> · ' + n + ' phone' + (n === 1 ? '' : 's') : 'Starting…';
+  $('#net').innerHTML = isPhone ? 'Phone controller' : code ? 'Join code <b>' + code + '</b> · ' + n + ' phone' + (n === 1 ? '' : 's') + (hostName() ? ' · 🎮 Host: <b>' + esc(hostName()) + '</b>' : '') : 'Starting…';
 }
 function joinURL() { return location.href.split('#')[0] + '#join-' + code; }
 function qrBox(big) {
@@ -201,6 +201,17 @@ function qrBox(big) {
   return '<div class="qr' + (big ? ' big' : '') + '">' + svg + '<div><span class="dim">Scan to join, or open this site on your phone and enter</span><b>' + (code || '····') + '</b></div></div>';
 }
 function online(n) { var f = false; conns.forEach(function (c) { if (c.name === n) f = true; }); return f; }
+/* ---- phone host: one player can run the TV's buttons from their phone ---- */
+function hostName() { return S.host && online(S.host) ? S.host : ''; }
+function tvButtons() {   /* every button on the TV right now, so the host's phone mirrors exactly what the TV offers */
+  var out = [], bs = app.querySelectorAll('button[data-a]');
+  for (var i = 0; i < bs.length && out.length < 24; i++) {
+    var b = bs[i], ac = b.getAttribute('data-a'); if (b.disabled || ac === 'phone') continue;
+    var lb = ac === 'kick' ? 'Remove ' + b.getAttribute('data-v') : b.textContent.replace(/\s+/g, ' ').trim();
+    out.push({ a: ac, v: b.getAttribute('data-v') || '', l: lb.slice(0, 50), alt: b.classList.contains('alt') || ac === 'kick' || ac === 'lobby' ? 1 : 0, arm: b.classList.contains('arm') ? 1 : 0 });
+  }
+  return out;
+}
 function spectators(m) { var out = []; conns.forEach(function (c) { if (c.name && c.name !== m.a && c.name !== m.b && out.indexOf(c.name) < 0) out.push(c.name); }); return out; }
 function confetti(n) {
   var h = '', cols = ['#ff5d73', '#ffd166', '#7fd7ff', '#8ef0c3', '#c9a7ff', '#fff'];
@@ -351,7 +362,7 @@ function save() {
     try {
       var v = S.view; if (v === 'vs' || v === 'wheel' || v === 'rules' || v === 'count' || v === 'game') v = 'bracket';
       var rounds = S.rounds.map(function (r) { return { n: r.n, ms: r.ms.map(function (m) { return { id: m.id, a: m.a, b: m.b, br: m.br, winner: m.winner, loser: m.loser, game: m.game, bye: m.bye }; }) }; });
-      localStorage.setItem('snowday-state', JSON.stringify({ t: Date.now(), code: code, view: v === 'result' ? 'bracket' : v, players: S.players, rounds: rounds, champ: S.champ, lastGames: S.lastGames, outCount: S.outCount }));
+      localStorage.setItem('snowday-state', JSON.stringify({ t: Date.now(), code: code, view: v === 'result' ? 'bracket' : v, players: S.players, rounds: rounds, champ: S.champ, lastGames: S.lastGames, outCount: S.outCount, host: S.host || '' }));
     } catch (e) {}
   }, 300);
 }
@@ -359,7 +370,7 @@ function restore() {
   try {
     var d = JSON.parse(localStorage.getItem('snowday-state') || 'null');
     if (!d || Date.now() - d.t > 8 * 3600e3) return '';
-    S.players = d.players || []; S.rounds = d.rounds || []; S.champ = d.champ; S.lastGames = d.lastGames || []; S.outCount = d.outCount || 0;
+    S.players = d.players || []; S.rounds = d.rounds || []; S.champ = d.champ; S.lastGames = d.lastGames || []; S.outCount = d.outCount || 0; S.host = d.host || '';
     S.view = d.view || 'lobby';
     return d.code || '';
   } catch (e) { return ''; }
@@ -453,6 +464,17 @@ function onData(c, d) {
   if (d.draw && typeof d.draw === 'object') { var m = S.m; if (m && S.view === 'game' && G(m).onDraw && d.draw.k === m.key) G(m).onDraw(m, c.name, d.draw); }
 }
 function onAct(name, a) {
+  if (a.t === 'host') {
+    if (a.v === 1 && !hostName()) S.host = name;
+    if (a.v === 0 && S.host === name) S.host = '';
+    render(); return;
+  }
+  if (a.t === 'hb' && name === hostName() && a.v && typeof a.v === 'object') {
+    /* only buttons that are on the TV at this moment can be pressed */
+    var ok = tvButtons().some(function (b) { return b.a === a.v.a && b.v === String(a.v.v || ''); });
+    if (ok) act(a.v.a, a.v.v ? String(a.v.v) : null);
+    return;
+  }
   var m = S.m; if (!m) return;
   if (a.t === 'ready' && S.view === 'rules' && side(m, name)) { m.ready[name] = 1; render(); if (m.ready[m.a] && m.ready[m.b]) setTimeout(startCount, 700); return; }
   if (a.t === 'spin' && S.view === 'vs' && side(m, name)) { spin(); return; }
@@ -461,11 +483,12 @@ function onAct(name, a) {
 function stFor(name) {
   var m = S.m, p = P(name);
   var st = { ver: VER, v: S.view, me: name, inT: !!p && S.rounds.length > 0, lives: p ? Math.max(0, 2 - p.losses) : 0, out: p ? p.out : false, lobby: S.view === 'lobby',
-    players: S.players.map(function (x) { return x.n; }), left: S.timer && S.view !== 'count' ? S.timer.left : null, champ: S.champ, count: S.count };
+    players: S.players.map(function (x) { return x.n; }), host: hostName(), left: S.timer && S.view !== 'count' ? S.timer.left : null, champ: S.champ, count: S.count };
   if (m) {
     st.m = { a: m.a, b: m.b, br: m.br, stakes: stakes(m), game: m.game, key: m.key || '', ready: m.ready || {}, winner: m.winner || '', loserOut: m.loser ? P(m.loser).out : false };
     if (S.view === 'game' && m.g) st.gs = G(m).pub(m, name);
   } else { var nx = pending(); if (nx && side(nx, name)) st.nextVs = other(nx, name); }
+  if (name === hostName()) st.hb = tvButtons();
   return st;
 }
 var pushT = 0;
@@ -475,7 +498,7 @@ function push() {
 }
 
 /* ================= phone controller ================= */
-var hostSt = null, me = '', pjoin = { code: '', err: '', tries: 0 }, link = null, lastPhoneSig = '';
+var hbArm = '', hostSt = null, me = '', pjoin = { code: '', err: '', tries: 0 }, link = null, lastPhoneSig = '';
 try { me = localStorage.getItem('snowday-me') || ''; } catch (e) {}
 function becomePhone() { isPhone = true; document.body.classList.add('phone'); netChip(); renderPhone(true); }
 function backToTV() { location.replace(location.pathname + location.search); }
@@ -583,6 +606,13 @@ function phoneAct(a, v) {
   if (a === 'pready') { sendAct('ready', 1); return; }
   if (a === 'pspin') { sendAct('spin', 1); return; }
   if (a === 'ga') { sendAct(v.split(':')[0], v.slice(v.indexOf(':') + 1)); return; }
+  if (a === 'ihost') { sendAct('host', 1); return; }
+  if (a === 'unhost') { sendAct('host', 0); return; }
+  if (a === 'hb') {
+    var b = hostSt && hostSt.hb && hostSt.hb[+v]; if (!b) return;
+    if ((b.a === 'lobby' || b.a === 'kick') && hbArm !== b.a + b.v) { hbArm = b.a + b.v; renderPhone(true); setTimeout(function () { if (hbArm === b.a + b.v) { hbArm = ''; renderPhone(true); } }, 4000); return; }
+    hbArm = ''; send({ act: { t: 'hb', v: { a: b.a, v: b.v } } }); return;
+  }
   if (hostSt && hostSt.m && hostSt.m.game && GAME[hostSt.m.game].phoneAct) GAME[hostSt.m.game].phoneAct(a, v);
 }
 function renderPhone(force) {
@@ -623,7 +653,20 @@ function phoneView(st) {
   else if (st.v === 'game') b = st.gs ? GAME[m.game].phone(st.gs, { role: role, me: me, a: m.a, b: m.b }) : '';
   else if (st.v === 'result') b = role ? (m.winner === me ? '<div class="big-msg ok" data-k="w">You won! 🎉</div>' : '<div class="big-msg bad" data-k="l">' + (m.loserOut ? 'You’re out!' : 'You lost this one') + '</div><p>' + (m.loserOut ? 'Thanks for playing — stick around to vote and cheer.' : 'You still have one life left. Off to the Last Chance bracket!') + '</p>') : '<div class="big-msg">' + esc(m.winner) + ' wins!</div>';
   else if (st.v === 'champion') b = '<div class="crown">👑</div><div class="big-msg">' + (st.champ === me ? 'You’re the Snow Day Champion!' : esc(st.champ) + ' is the champion!') + '</div>';
-  return { scope: scope, html: '<div class="pw">' + head + b + '</div>' };
+  return { scope: scope, html: '<div class="pw">' + head + b + hostPanel(st) + '</div>' };
+}
+function hostPanel(st) {
+  if (st.host === me) {
+    var hb = (st.hb || []).map(function (b, i) { return [b, i]; });
+    hb.sort(function (x, y) { return x[0].alt - y[0].alt || x[1] - y[1]; });   /* main buttons first, then the extras */
+    var bs = hb.map(function (bi) { var b = bi[0], i = bi[1];
+      var arm = hbArm === b.a + b.v;
+      return '<button class="btn ' + (b.alt && !b.arm ? 'alt ' : '') + (b.alt ? '' : 'big ') + 'wide' + (arm || b.arm ? ' arm' : '') + '" data-a="hb" data-v="' + i + '">' + (arm ? 'Tap again: ' : '') + esc(b.l) + '</button>';
+    }).join('');
+    return '<div class="hostp"><p class="hlbl">🎮 You’re the host <button class="lnk" data-a="unhost">stop hosting</button></p>' + (bs ? '<div class="pbtns">' + bs + '</div>' : '<p class="dim">Nothing to press right now — the TV is running on its own.</p>') + '</div>';
+  }
+  if (!st.host) return '<div class="hostp off"><button class="btn alt wide" data-a="ihost">🎮 I’ll host</button><p class="dim">Run the TV’s buttons from your phone.</p></div>';
+  return st.v === 'lobby' ? '<p class="dim">🎮 ' + esc(st.host) + ' is hosting.</p>' : '';
 }
 function specGame(st) { return st.v === 'game' && st.gs && st.m ? GAME[st.m.game].phone(st.gs, { role: null, me: me, a: st.m.a, b: st.m.b }) : ''; }
 
