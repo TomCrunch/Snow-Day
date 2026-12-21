@@ -26,6 +26,14 @@ A holiday bracket showdown for the TV. Everyone joins on their phone, the TV bui
 
 The host always has **Referee** buttons under each game (press twice to confirm), for a phone that drops out or a call that needs a human.
 
+## Host settings (in the lobby)
+
+- **🏆 Single / Double elimination** — double: lose twice and you're out (about 2 matches per player). Single: lose once and you're out (about half the time). Good for big groups.
+- **⚡ Quick mode** — shorter games (3 trivia questions or maps, first to 1 in Estimator, Price Is Right, Flip Phrase and Hangman, 45-second Sketch Off, 2-minute Wordle), and each game's rules page shows only the first time it comes up.
+- **👥 Teams** — for big groups: set teams ahead of time, each team uses one phone and joins with its team name. The lobby and bracket then say "teams".
+
+The lobby shows roughly how many matches and how long the night will take. The host phone gets these buttons too.
+
 ## Tips
 
 - If the TV reloads mid-tournament, the bracket is restored and the join code stays the same; phones reconnect on their own.
