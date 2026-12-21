@@ -10,17 +10,18 @@ A holiday bracket showdown for the TV. Everyone joins on their phone, the TV bui
 4. The rules screen explains how to play and how to win. Both players tap **I'm ready** on their phones, then 3-2-1-GO.
 5. The winner advances, the loser drops to the Last Chance bracket (or goes home). Last one standing is the Snow Day Champion.
 
-## The seven games
+## The eight games
 
 | Game | How it works |
 |---|---|
 | ❓ General Trivia | 5 questions; tied after 5 → question 6 is a speed round, first right answer wins |
 | 🎬 Holiday Movie Trivia | Same format, all holiday movies |
-| ✏️ Sketch Off | Both draw the same prompt on their phones; everyone else votes |
-| ⛄ Holiday Hangman | Take turns guessing letters; solve the phrase to win |
+| ✏️ Sketch Off | Both draw the same prompt on their phones (60 seconds); everyone else votes. A tied vote means a 15-second sketch off |
+| ⛄ Holiday Hangman | Take turns guessing letters; best of 3 phrases |
 | 🔤 Flip Phrase | Letters flip over one at a time; first to type the phrase wins it, first to 2 |
 | 🟩 Snow Day Wordle | Same secret word; fewest guesses wins, then fastest time |
 | 📏 The Estimator | Guess a length/height/weight; closest wins the point, first to 2 |
+| 🌍 Where in the World? | A country or US state lights up on a map; pick its name. 5 maps, then a speed round if tied |
 
 The host always has **Referee** buttons under each game (press twice to confirm), for a phone that drops out or a call that needs a human.
 
@@ -32,5 +33,6 @@ The host always has **Referee** buttons under each game (press twice to confirm)
 
 ## Where the questions come from
 
-- **General Trivia** pulls live from the [Open Trivia Database](https://opentdb.com) (free, a few thousand questions, licensed CC BY-SA 4.0). Hard questions are skipped, and a session token stops repeats across game nights. If the internet is down it falls back to the ~100 built-in questions in `data.js`.
+- **General Trivia** mixes about half live questions from the [Open Trivia Database](https://opentdb.com) (licensed CC BY-SA 4.0) with half from ~190 hand-picked questions in `data.js`. Live questions come only from party-friendly categories (general knowledge, geography, history, animals, science & nature, sports, film, music, TV, art, mythology, books). Computer, gadget, video game, anime and math categories are left out, techy questions are filtered, hard questions are skipped, and a session token stops repeats across game nights. If the internet is down it uses the built-in list.
+- **Where in the World?** maps are in `geo.js`: country outlines from Natural Earth (via world-atlas) and US state outlines from the US Census (via us-atlas), both public domain. Questions are about 2 in 3 countries, 1 in 3 US states, and the wrong answers come from the same part of the world.
 - **Holiday Movie Trivia** (~125), **Estimator** (~115), Hangman phrases, Flip Phrases, Wordle words and drawing prompts are all built in (`data.js`). The game remembers which ones it has used on that TV and won't repeat any until it has gone through the whole list.
