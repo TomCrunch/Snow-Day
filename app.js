@@ -147,7 +147,7 @@ function wheelSVG() {
     var a0 = i * seg, a1 = a0 + seg, mid = a0 + seg / 2;
     h += '<path d="M0 0L' + pt(a0, R) + 'A' + R + ' ' + R + ' 0 0 1 ' + pt(a1, R) + 'Z" fill="' + g.color + '" stroke="#0b1830" stroke-width="3"/>';
     h += '<g transform="rotate(' + mid + ')"><text x="0" y="-150" text-anchor="middle" font-size="34">' + g.icon + '</text>' +
-      '<text x="0" y="-112" text-anchor="middle" class="wl">' + esc(g.short) + '</text></g>';
+      '<text x="0" y="-112" text-anchor="middle" class="wl"' + (g.short.length > 6 ? ' textLength="' + Math.round(Math.min(120, 2 * Math.PI * 112 / n - 12)) + '" lengthAdjust="spacingAndGlyphs"' : '') + '>' + esc(g.short) + '</text></g>';
   });
   return '<svg viewBox="-210 -210 420 420" class="wheel" id="wheel" style="transform:rotate(' + S.wheelFrom + 'deg)">' + h +
     '<circle r="34" fill="#0b1830" stroke="#fff" stroke-width="5"/><text y="10" text-anchor="middle" font-size="30">❄</text></svg>';
