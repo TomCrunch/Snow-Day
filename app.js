@@ -235,13 +235,21 @@ var VIEWS = {
   },
   bracket: function () {
     var nx = pending();
+    /* big groups: only the latest rounds fit on a TV, so older ones fold into one summary column */
+    var KEEP = S.players.length > 16 ? 2 : S.players.length > 10 ? 3 : 99, first = Math.max(0, S.rounds.length - KEEP);
     var cols = S.rounds.map(function (r, ri) {
+      if (ri < first) return '';
       var secs = [['W', 'Winners', 'w'], ['L', 'Last Chance', 'l'], ['F', 'Grand Final', 'f'], ['F2', 'Grand Final Rematch', 'f']].map(function (s) {
         var ms = r.ms.filter(function (m) { return m.br === s[0]; }); if (!ms.length) return '';
-        return '<div class="sec ' + s[2] + '"><h4>' + s[1] + '</h4>' + ms.map(function (m, mi) { return card(m, ri, mi); }).join('') + '</div>';
+        var cl = ms.length > 12 ? ' c3' : ms.length > 6 ? ' c2' : '';   /* long lists wrap into 2–3 columns */
+        return '<div class="sec ' + s[2] + cl + '"><h4>' + s[1] + '</h4><div class="mcs">' + ms.map(function (m, mi) { return card(m, ri, mi); }).join('') + '</div></div>';
       }).join('');
       return '<div class="rcol" data-k="rc' + ri + '"><h3>Round ' + r.n + '</h3>' + secs + '</div>';
     }).join('');
+    if (first) {
+      var played = 0; S.rounds.slice(0, first).forEach(function (r) { r.ms.forEach(function (m) { if (!m.bye) played++; }); });
+      cols = '<div class="rcol past" data-k="rcp' + first + '"><h3>Rounds 1–' + S.rounds[first - 1].n + '</h3><div class="mc done"><div class="pr">✔ ' + played + ' matches played</div></div></div>' + cols;
+    }
     var act = S.players.filter(function (p) { return !p.out; });
     var und = act.filter(function (p) { return p.losses === 0; }), one = act.filter(function (p) { return p.losses === 1; }), out = S.players.filter(function (p) { return p.out; }).sort(function (a, b) { return b.outAt - a.outAt; });
     function names(a) { return a.map(function (p) { return '<span>' + esc(p.n) + '</span>'; }).join('') || '<span class="dim">—</span>'; }
