@@ -10,6 +10,8 @@ A holiday bracket showdown for the TV. Everyone joins on their phone, the TV bui
 4. The rules screen explains how to play and how to win. Both players tap **I'm ready** on their phones, then 3-2-1-GO.
 5. The winner advances, the loser drops to the Last Chance bracket (or goes home). Last one standing is the Snow Day Champion.
 
+**Gifts:** the moment a player gets their second match win, the TV and their phone pop up "Open your unclaimed mail!" Each player can earn one gift per tournament, and byes don't count as wins. To change how many wins it takes, edit `GIFT_WINS` near the top of `app.js`.
+
 ## The nine games
 
 | Game | How it works |
