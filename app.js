@@ -32,6 +32,8 @@ function LIVES() { return S.cfg.elim === 1 ? 1 : 2; }
 var code = '', isPhone = false;
 function P(n) { for (var i = 0; i < S.players.length; i++) if (S.players[i].n === n) return S.players[i]; return null; }
 function newP(n) { return { n: n, losses: 0, byes: 0, wins: 0, out: false, outAt: 0 }; }
+var GIFT_WINS = 2;   /* a player earns one gift on reaching this many match wins (byes don't count) */
+function giftWon(m) { var p = m && m.winner ? P(m.winner) : null; return !!p && p.wins === GIFT_WINS; }   /* exactly equal, so it only happens once per player */
 function side(m, n) { return !m || !n ? null : n === m.a ? 'a' : n === m.b ? 'b' : null; }
 function other(m, n) { return n === m.a ? m.b : m.a; }
 function G(m) { return GAME[m.game]; }
@@ -323,6 +325,7 @@ var VIEWS = {
     else if (m.br === 'F') fate = 'That’s ' + esc(m.loser) + '’s first loss — Grand Final rematch!';
     else fate = esc(m.loser) + ' drops to the Last Chance bracket.';
     return confetti() + '<div class="res"><p class="brl" data-k="rg">' + G(m).icon + ' ' + esc(G(m).name) + '</p><h1 class="mega win" data-k="rw">' + esc(m.winner) + ' wins!</h1>' +
+      (giftWon(m) ? '<div class="mail" data-k="mail"><span class="env">💌</span><div><b>Open your unclaimed mail!</b><small>' + esc(m.winner) + ' has a gift waiting</small></div></div>' : '') +
       '<p class="fate" data-k="rf">' + fate + '</p><div class="row c"><button class="btn big" data-a="tobracket" data-auto>See the bracket</button></div></div>';
   },
   champion: function () {
@@ -519,7 +522,7 @@ function stFor(name) {
   var st = { ver: VER, v: S.view, me: name, inT: !!p && S.rounds.length > 0, lives: p ? Math.max(0, 2 - p.losses) : 0, out: p ? p.out : false, lobby: S.view === 'lobby',
     players: S.players.map(function (x) { return x.n; }), host: hostName(), left: S.timer && S.view !== 'count' ? S.timer.left : null, champ: S.champ, count: S.count };
   if (m) {
-    st.m = { a: m.a, b: m.b, br: m.br, stakes: stakes(m), game: m.game, key: m.key || '', ready: m.ready || {}, winner: m.winner || '', loserOut: m.loser ? P(m.loser).out : false };
+    st.m = { a: m.a, b: m.b, br: m.br, stakes: stakes(m), game: m.game, key: m.key || '', ready: m.ready || {}, winner: m.winner || '', gift: giftWon(m), loserOut: m.loser ? P(m.loser).out : false };
     if (S.view === 'game' && m.g) st.gs = G(m).pub(m, name);
   } else { var nx = pending(); if (nx && side(nx, name)) st.nextVs = other(nx, name); }
   if (name === hostName()) st.hb = tvButtons();
@@ -685,7 +688,7 @@ function phoneView(st) {
   }
   else if (st.v === 'count') b = '<div class="num" data-k="n' + st.count + '">' + (st.count > 0 ? st.count : 'GO!') + '</div>';
   else if (st.v === 'game') b = st.gs ? GAME[m.game].phone(st.gs, { role: role, me: me, a: m.a, b: m.b }) : '';
-  else if (st.v === 'result') b = role ? (m.winner === me ? '<div class="big-msg ok" data-k="w">You won! 🎉</div>' : '<div class="big-msg bad" data-k="l">' + (m.loserOut ? 'You’re out!' : 'You lost this one') + '</div><p>' + (m.loserOut ? 'Thanks for playing — stick around to vote and cheer.' : 'You still have one life left. Off to the Last Chance bracket!') + '</p>') : '<div class="big-msg">' + esc(m.winner) + ' wins!</div>';
+  else if (st.v === 'result') b = role ? (m.winner === me ? '<div class="big-msg ok" data-k="w">You won! 🎉</div>' + (m.gift ? '<div class="mail" data-k="mail"><span class="env">💌</span><div><b>Open your unclaimed mail!</b><small>You have a gift waiting</small></div></div>' : '') : '<div class="big-msg bad" data-k="l">' + (m.loserOut ? 'You’re out!' : 'You lost this one') + '</div><p>' + (m.loserOut ? 'Thanks for playing — stick around to vote and cheer.' : 'You still have one life left. Off to the Last Chance bracket!') + '</p>') : '<div class="big-msg">' + esc(m.winner) + ' wins!</div>';
   else if (st.v === 'champion') b = '<div class="crown">👑</div><div class="big-msg">' + (st.champ === me ? 'You’re the Snow Day Champion!' : esc(st.champ) + ' is the champion!') + '</div>';
   return { scope: scope, html: '<div class="pw">' + head + b + hostPanel(st) + '</div>' };
 }
