@@ -207,6 +207,14 @@ input:focus{outline:none;border-color:var(--gold)}
 .confetti{position:fixed;inset:0;pointer-events:none;z-index:3;overflow:hidden}
 .confetti i{position:absolute;top:-2vh;width:.7em;height:1em;border-radius:.15em;animation:conf linear both}
 @keyframes conf{to{transform:translate3d(var(--x),110vh,0) rotate(var(--r))}}
+.mail{display:inline-flex;align-items:center;gap:.8em;margin:.6em auto 1em;padding:.8em 1.6em;border-radius:1.1em;border:3px solid var(--gold);background:var(--card);box-shadow:0 0 2em #ffd16677;text-align:left;animation:pop .7s .9s both}
+.mail .env{font-size:4em;line-height:1;animation:bob 1.6s 1.6s ease-in-out infinite}
+.mail b{display:block;font:700 2.2em/1.1 Fredoka,Nunito,system-ui,sans-serif;color:var(--gold)}
+.mail small{display:block;margin-top:.3em;font-size:1.2em;font-weight:800}
+body.phone .mail{display:flex;padding:.8em 1em;gap:.6em}
+body.phone .mail .env{font-size:2.8em}
+body.phone .mail b{font-size:1.5em}
+body.phone .mail small{font-size:1em}
 .crown{font-size:6em;animation:pop .8s both,bob 2s 1s ease-in-out infinite}
 @keyframes bob{50%{transform:translateY(-.15em) rotate(4deg)}}
 .final{display:inline-block;text-align:left;font-size:1.3em;margin:1em auto;columns:2;column-gap:3em}
